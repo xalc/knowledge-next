@@ -9,7 +9,6 @@ function createEditor() {
   return new Editor({
     extensions: [Document, Paragraph, Text, Link],
     content: "<p></p>",
-    immediatelyRender: false,
   });
 }
 

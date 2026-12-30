@@ -102,9 +102,10 @@ export const extensions = [
     limit: 100000,
     wordCounter: text => {
       const chineseCount = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
-      const englishWords = text.split(/\s+/).filter(word => word.trim() !== "");
-      const englishCount = englishWords.length;
-      return chineseCount + englishCount;
+      if (chineseCount > 0) {
+        return chineseCount;
+      }
+      return text.split(/\s+/).filter(word => word.trim() !== "").length;
     },
   }),
   CodeBlock,

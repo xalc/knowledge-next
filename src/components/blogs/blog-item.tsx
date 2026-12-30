@@ -1,102 +1,57 @@
 import Link from "next/link";
-import Image from "next/image";
-import { Card, CardHeader, CardContent } from "../ui/card";
-import { Badge } from "../ui/badge";
-import { Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Blog } from "@/types/blogs";
+import { BlogCover } from "./blog-cover";
+import { getIllustration } from "./illustrations";
 
-export default function BlogItem({ blog, className }: { blog: Blog; className: string }) {
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export default function BlogItem({ blog, className }: { blog: Blog; className?: string }) {
   const { title, description, slug } = blog;
-  const cover = blog.cover;
-  const createdAt = blog.createdAt instanceof Date ? blog.createdAt : new Date(blog.createdAt);
-  const displayDate = Number.isNaN(createdAt.getTime())
-    ? "—"
-    : createdAt.toLocaleDateString("zh-CN");
+  const cover = getIllustration(slug) ?? blog.cover;
+  const createdAt = new Date(blog.createdAt);
+  const date = Number.isNaN(createdAt.getTime()) ? null : createdAt.toISOString();
   return (
     <Link
       href={`/blogs/${slug}`}
-      className="group block h-fit w-full rounded-xl text-inherit no-underline"
+      className={cn("group flex items-center gap-4 py-6 sm:gap-8 md:py-8", className)}
     >
-      <Card
-        className={cn(
-          "h-full overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl",
-          className,
-        )}
-      >
-        {cover ? (
-          <>
-            <div className="relative aspect-video overflow-hidden rounded-t-xl">
-              <Image
-                src={cover}
-                alt={title}
-                sizes={"w-full"}
-                className="absolute inset-0 bg-cover bg-center object-cover transition-all duration-500 group-hover:scale-105"
-                fill
-                priority
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-background/80 via-background/20 to-transparent" />
+      <div className="min-w-0 flex-1 md:grid md:grid-cols-[7.5rem_minmax(0,1fr)] md:gap-8">
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground md:mb-0 md:block md:space-y-2 md:pt-1.5 md:text-sm">
+          <time dateTime={date ?? undefined} className="tabular-nums">
+            {date ? dateFormat.format(createdAt).replaceAll("/", ".") : "—"}
+          </time>
+          {blog.metadata?.tags?.length > 0 && (
+            <div className="flex flex-wrap gap-x-2 gap-y-1 break-words text-xs leading-5">
+              {blog.metadata.tags.slice(0, 3).map(tag => (
+                <span key={tag}>#{tag}</span>
+              ))}
             </div>
-            <CardHeader className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex flex-wrap justify-start gap-2">
-                  {blog.metadata?.tags &&
-                    blog.metadata.tags?.slice(0, 3).map((tag, index) => (
-                      <Badge
-                        variant="secondary"
-                        key={`tag_${index}`}
-                        className="pointer-events-none whitespace-nowrap bg-primary/10 text-primary hover:bg-primary/20"
-                      >
-                        {tag}
-                      </Badge>
-                    ))}
-                </div>
-
-                <div className="flex items-center gap-2 text-sm text-muted-foreground/80">
-                  <Calendar className="h-4 w-4" />
-                  <span>{displayDate}</span>
-                </div>
-              </div>
-              <h3 className="text-xl font-bold leading-tight tracking-tight transition-colors duration-300 group-hover:text-primary">
-                {title}
-              </h3>
-            </CardHeader>
-            <CardContent>
-              <p className="line-clamp-3 text-muted-foreground/90">{description}</p>
-            </CardContent>
-          </>
-        ) : (
-          <>
-            <CardHeader className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex flex-wrap justify-start gap-2">
-                  {blog.metadata?.tags &&
-                    blog.metadata.tags?.slice(0, 3).map((tag, index) => (
-                      <Badge
-                        variant="secondary"
-                        key={`tag_${index}`}
-                        className="pointer-events-none whitespace-nowrap bg-primary/10 text-primary hover:bg-primary/20"
-                      >
-                        {tag}
-                      </Badge>
-                    ))}
-                </div>
-
-                <div className="flex items-center gap-2 text-sm text-muted-foreground/80">
-                  <Calendar className="h-4 w-4" />
-                  <span>{displayDate}</span>
-                </div>
-              </div>
-              <h3 className="text-xl font-bold leading-tight tracking-tight transition-colors duration-300 group-hover:text-primary">
-                {title}
-              </h3>
-            </CardHeader>
-            <CardContent className="pt-2">
-              <p className="line-clamp-5 text-muted-foreground/90">{description}</p>
-            </CardContent>
-          </>
-        )}
-      </Card>
+          )}
+        </div>
+        <div className="min-w-0 max-w-[40rem] [overflow-wrap:anywhere]">
+          <h2 className="text-lg font-semibold leading-snug tracking-tight transition-colors group-hover:text-brand sm:text-[22px]">
+            {title}
+          </h2>
+          {description && (
+            <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted-foreground sm:text-[15px] sm:leading-7">
+              {description}
+            </p>
+          )}
+        </div>
+      </div>
+      {cover && (
+        <BlogCover
+          src={cover}
+          className="aspect-square w-[24%] shrink-0 sm:aspect-[16/9] sm:w-44 lg:w-52"
+          sizes="(min-width: 1024px) 208px, (min-width: 640px) 176px, 24vw"
+        />
+      )}
     </Link>
   );
 }

@@ -1,4 +1,5 @@
-const ReadingLayout = ({ children }) => {
-  return <div className="container mx-auto max-w-[1024px]">{children}</div>;
-};
-export default ReadingLayout;
+import type { ReactNode } from "react";
+
+export default function ReadingLayout({ children }: { children: ReactNode }) {
+  return <div className="site-width pb-20 pt-10 sm:pt-16">{children}</div>;
+}

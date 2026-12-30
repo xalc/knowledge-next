@@ -1,17 +1,19 @@
 "use client";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { extensions } from "@/components/tiptap/extension";
-import Image from "next/image";
+import { BlogCover } from "./blog-cover";
+import { getIllustration } from "./illustrations";
 import { Button } from "@/components/ui/button";
 import { useContext, useRef, useState } from "react";
 import { UserContext } from "@/context/UserContext";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import { TagMerger } from "@/lib/utils/tag-merger";
 import { BlogMetaForm } from "./blog-meta-form";
 import BlogMetaPopup from "./blog-meta-popup";
 import { clsx } from "clsx";
 import { getHierarchicalIndexes, TableOfContents } from "@tiptap-pro/extension-table-of-contents";
-import { Pencil, PencilOff, Calendar, Clock, BarChart2, CalendarCheck, Trash2 } from "lucide-react";
+import { Pencil, PencilOff, Trash2 } from "lucide-react";
 import { ToC } from "./toc";
 import EditorToolbar from "./editor-toolbar";
 import { EditorBubbleMenu } from "./editor-menus";
@@ -158,45 +160,33 @@ const BlogEditor = ({ post }) => {
     return null;
   }
   return (
-    <div className="mx-12 grid grid-cols-1 gap-10 xl:grid-cols-[1fr_240px]">
-      <div className="mb-8 space-y-4">
-        <div className="mb-8 space-y-4">
-          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="h-4 w-4" />
-              创建于{createdDateLabel}
+    <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_14rem] xl:gap-20">
+      <article className="min-w-0 max-w-[48rem] space-y-4 [overflow-wrap:anywhere]">
+        <header className="mb-6 space-y-4 border-b pb-7">
+          <h1 className="page-title text-balance">{post.title}</h1>
+          {post.description && (
+            <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
+              {post.description}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] tabular-nums text-muted-foreground sm:text-sm">
+            <span>发布于 {createdDateLabel}</span>
+            {createdDateLabel !== updatedDateLabel && <span>更新于 {updatedDateLabel}</span>}
+            <span>{editor.storage.characterCount.words()} 字</span>
+            <span>
+              约 {Math.max(1, Math.round(editor.storage.characterCount.words() / 200))} 分钟阅读
             </span>
-            {createdDateLabel !== updatedDateLabel && (
-              <span className="inline-flex items-center gap-1">
-                <CalendarCheck className="h-4 w-4" />
-                修改于{updatedDateLabel}
-              </span>
-            )}
-
-            <span className="inline-flex items-center gap-1">
-              <BarChart2 className="h-4 w-4" />
-              {editor.storage.characterCount.words()} 字
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-4 w-4" />约{" "}
-              {Math.max(1, Math.round(editor.storage.characterCount.words() / 200))} 分钟阅读
-            </span>
+            {post.metadata?.tags?.map((tag: string) => (
+              <Link
+                key={tag}
+                href={{ pathname: "/blogs", query: { tag: TagMerger.getNormalizedTagName(tag) } }}
+                className="text-brand hover:underline"
+              >
+                #{tag}
+              </Link>
+            ))}
           </div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            {post.metadata?.tags &&
-              post.metadata.tags?.map((tag, index) => (
-                <Badge
-                  variant="secondary"
-                  key={`tag_${index}`}
-                  className="pointer-events-none whitespace-nowrap"
-                >
-                  {tag}
-                </Badge>
-              ))}
-          </div>
-          <h1 className="sticky text-3xl font-bold tracking-tight sm:text-4xl">{post.title}</h1>
-          <p className="text-xl italic text-muted-foreground">{post.description}</p>
-        </div>
+        </header>
         {user && (
           <div className="flex flex-wrap items-center gap-2">
             <TooltipProvider>
@@ -262,35 +252,33 @@ const BlogEditor = ({ post }) => {
           <>
             <EditorBubbleMenu editor={editor} />
             <ImageBlockMenu editor={editor} />
-            <div className="sticky top-16 z-40">
+            <div className="sticky top-[76px] z-30">
               <EditorToolbar editor={editor} />
             </div>
           </>
         )}
 
         {post.cover && (
-          <div className="my-8 overflow-hidden border duration-1000 animate-in fade-in zoom-in">
-            <div className="relative aspect-[2/1]">
-              <Image
-                src={post.cover}
-                alt={post.title}
-                className="object-cover"
-                fill
-                sizes={"w-full"}
-                priority
-              />
-            </div>
-          </div>
+          <BlogCover
+            src={post.cover}
+            placeholder={getIllustration(post.slug)}
+            className="aspect-[2/1]"
+            sizes="(max-width: 860px) 90vw, 768px"
+            priority
+          />
         )}
-        <div className="space-y-10">
-          <EditorContent editor={editor} />
-        </div>
-      </div>
-      <div className="hidden xl:block">
-        <div className="sticky top-20">
-          <ToC editor={editor} items={items} />
-        </div>
-      </div>
+        <EditorContent
+          editor={editor}
+          className="leading-[1.9] text-foreground/90 [&_blockquote]:border-brand [&_blockquote]:not-italic [&_h1]:text-3xl [&_h2]:text-2xl [&_h3]:text-xl [&_li]:leading-[1.9] [&_pre]:text-sm [&_pre]:leading-relaxed"
+        />
+      </article>
+      {items.length > 0 && (
+        <aside className="hidden lg:block">
+          <div className="sticky top-28 max-h-[calc(100dvh-8rem)] overflow-y-auto border-l pl-5">
+            <ToC editor={editor} items={items} />
+          </div>
+        </aside>
+      )}
 
       {/* 草稿恢复对话框 */}
       <AlertDialog open={showDraftRestore} onOpenChange={setShowDraftRestore}>

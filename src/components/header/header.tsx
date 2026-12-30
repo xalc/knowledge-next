@@ -1,115 +1,82 @@
 "use client";
 import Link from "next/link";
-import { ModeToggle } from "./theme-selector";
-import { AlignJustify } from "lucide-react";
-import { Button } from "../ui/button";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { Menu, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { usePathname } from "next/navigation";
+import { ModeToggle } from "./theme-selector";
 import UserProfile from "./profile";
-import { useState } from "react";
 import { HeaderLogo } from "./header-logo";
-import { motion, useScroll, useMotionValueEvent } from "motion/react";
-import type { ComponentProps, ReactNode } from "react";
-const ROUTES = [
-  {
-    href: "/",
-    label: "WELCOME",
-  },
-  {
-    href: "/blogs",
-    label: "博客",
-  },
+import SearchDialog from "./search-dialog";
 
-  {
-    href: "/reading",
-    label: "读书",
-  },
-
-  {
-    href: "/docs",
-    label: "印记",
-  },
-  {
-    href: "/utils",
-    label: "工具箱",
-  },
+const routes = [
+  ["/", "首页"],
+  ["/blogs", "博客"],
+  ["/docs", "笔记"],
+  ["/reading", "读书"],
+  ["/utils", "工具箱"],
+  ["/about", "关于"],
 ];
-type LinkButtonProps = Omit<ComponentProps<typeof Button>, "asChild"> & {
-  href: string;
-  children: ReactNode;
-};
 
-const LinkButton = ({ href, children, variant = "ghost", ...props }: LinkButtonProps) => {
-  return (
-    <Button asChild variant={variant} {...props}>
-      <Link href={href}>{children}</Link>
-    </Button>
-  );
-};
 export default function Header() {
   const [open, setOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const { scrollY } = useScroll();
   const pathname = usePathname();
-
-  useMotionValueEvent(scrollY, "change", latest => {
-    setIsScrolled(latest > 0);
+  const navigation = routes.map(([href, label]) => {
+    const active = pathname === href || pathname.startsWith(href + "/");
+    return (
+      <Link
+        key={href}
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "relative flex h-11 items-center px-3 text-[15px] transition-colors hover:text-brand md:px-0",
+          active
+            ? "rounded-md bg-muted font-semibold md:bg-transparent md:after:absolute md:after:inset-x-1 md:after:bottom-0 md:after:h-[3px] md:after:rounded-full md:after:bg-[#f45120]"
+            : "text-foreground/75",
+        )}
+        onClick={() => setOpen(false)}
+      >
+        {label}
+      </Link>
+    );
   });
-
   return (
-    <motion.header
-      className={cn(
-        "sticky top-0 z-50 flex w-full basis-16 items-center justify-between border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60",
-        isScrolled ? "border-border shadow-sm" : "border-transparent",
-      )}
-      initial={{ y: 0, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.3 }}
-    >
-      <div className="md:hidden">
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <AlignJustify className="h-[1.2rem] w-[1.2rem] scale-100 transition-all" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            hideWhenDetached
-            className="mt-2 flex w-screen flex-col gap-2 rounded-md shadow-lg"
-          >
-            {ROUTES.map((route, index) => (
-              <LinkButton
-                href={route.href}
-                key={`route_${index}`}
-                className="w-full"
-                onClick={() => setOpen(false)}
-              >
-                {route.label}
-              </LinkButton>
-            ))}
-          </PopoverContent>
-        </Popover>
+    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-md">
+      <div className="site-width flex h-[71px] items-center justify-between gap-4">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-[23px] font-bold tracking-[-0.045em]"
+        >
+          <HeaderLogo />
+          HunterX
+        </Link>
+        <nav className="hidden items-center md:flex md:gap-6 lg:gap-9" aria-label="主导航">
+          {navigation}
+        </nav>
+        <div className="flex items-center gap-0.5 sm:gap-1.5">
+          <SearchDialog />
+          <span className="mx-1 hidden h-4 w-px bg-border lg:block" />
+          <ModeToggle />
+          <UserProfile />
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
+              aria-label="导航菜单"
+              className="grid size-9 place-items-center rounded-md hover:bg-accent md:hidden"
+            >
+              {open ? <X size={20} /> : <Menu size={20} />}
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              sideOffset={14}
+              className="w-56 rounded-xl p-2"
+              aria-label="导航菜单"
+            >
+              <nav aria-label="移动导航">{navigation}</nav>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
-      <h1 className="hidden md:flex">
-        <HeaderLogo />
-      </h1>
-
-      <div className="hidden space-x-4 md:flex">
-        {ROUTES.map((route, index) => (
-          <LinkButton
-            href={route.href}
-            key={`route_${index}`}
-            className={cn("w-full", pathname === route.href && "text-primary")}
-          >
-            {route.label}
-          </LinkButton>
-        ))}
-      </div>
-      <div className="flex items-center gap-1">
-        <ModeToggle />
-        <UserProfile />
-      </div>
-    </motion.header>
+    </header>
   );
 }

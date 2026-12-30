@@ -19,7 +19,7 @@ import {
   Undo,
   Redo,
   SquareCode,
-  Image,
+  Image as ImageIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -53,6 +53,7 @@ function ToolbarButton({
             onClick={onClick}
             disabled={disabled}
           >
+            <span className="sr-only">{tooltip}</span>
             {children}
           </Button>
         </TooltipTrigger>
@@ -208,7 +209,7 @@ export default function EditorToolbar({ editor }: { editor: Editor | null }) {
         onClick={() => editor.chain().focus().setImageUpload().run()}
         tooltip="插入图片"
       >
-        <Image className="h-4 w-4" />
+        <ImageIcon className="h-4 w-4" />
       </ToolbarButton>
     </div>
   );

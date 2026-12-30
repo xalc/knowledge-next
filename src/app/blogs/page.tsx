@@ -1,23 +1,29 @@
 import { Metadata } from "next";
+import { getPosts } from "@/lib/blogs/blogs";
+import ClientTagFilter from "@/components/blogs/client-tag-filter";
 
 export const metadata: Metadata = {
-  title: "技术博客",
-  description: "分享前端开发、AI 应用和技术工具的实战经验",
+  title: "博客",
+  description: "前端开发、AI 应用与工具实践，以及每周的生活记录。",
 };
-
-import { getPosts, getAllTags } from "@/lib/blogs/blogs";
-import ClientTagFilter from "@/components/blogs/client-tag-filter";
 
 export const revalidate = 60;
 
-export default async function BlogsPage() {
-  const [posts, tags] = await Promise.all([getPosts(), getAllTags()]);
+export default async function BlogsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[]; tag?: string | string[] }>;
+}) {
+  const [posts, params] = await Promise.all([getPosts(), searchParams]);
+  const query = typeof params.q === "string" ? params.q : "";
+  const tag = typeof params.tag === "string" ? params.tag : null;
 
   return (
-    <div className="container mx-auto flex max-w-[1024px] flex-col items-center gap-8">
-      <h1 className="mt-8 text-3xl font-bold tracking-tight">技术博客</h1>
-
-      <ClientTagFilter initialPosts={posts} tags={tags} />
-    </div>
+    <ClientTagFilter
+      key={JSON.stringify([query, tag])}
+      initialPosts={posts}
+      initialQuery={query}
+      initialTag={tag}
+    />
   );
 }

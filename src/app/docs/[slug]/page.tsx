@@ -22,9 +22,9 @@ export default async function DocDetailPage({ params }: PageProps) {
   }
 
   return (
-    <div className="container mb-12 space-y-8 p-8">
+    <div className="space-y-6">
       <DocBreadcrumb slug={slug} />
-      <div>{doc.content}</div>
+      <article className="leading-[1.9]">{doc.content}</article>
     </div>
   );
 }

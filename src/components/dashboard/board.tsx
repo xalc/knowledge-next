@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Loader2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 export default function DashboardPage() {
@@ -42,46 +43,51 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="container mx-auto space-y-8 p-4">
-      <div className="rounded-lg border p-6 shadow-md">
-        <h1 className="mb-4 text-2xl font-semibold">同步微信读书数据</h1>
-        <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
-          Dashboard 现在只通过 WeRead skill gateway
-          同步数据，不再支持粘贴或保存微信读书认证信息。生产环境默认由{" "}
-          <code>WEREAD_DASHBOARD_SYNC_ENABLED</code> 控制是否允许写库。
-        </p>
-        <Button onClick={handleStream} disabled={loading} className="w-full sm:w-auto">
-          {loading ? "同步中..." : "立即同步"}
-        </Button>
-        {data && (
-          <div className="mt-6">
-            <h2 className="mb-2 text-lg font-medium">同步结果:</h2>
-            <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-gray-100 p-4 text-sm dark:bg-gray-800">
-              {data}
-            </pre>
+    <>
+      <h1 className="page-title">同步微信读书</h1>
+      <p className="mb-8 mt-4 leading-7 text-muted-foreground">
+        通过微信读书技能网关更新站内数据。默认关闭写入，点击同步后可在下方查看执行结果。
+      </p>
+      <Button onClick={handleStream} disabled={loading} className="h-11 px-6 shadow-none">
+        {loading ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
+        {loading ? "同步中…" : "立即同步"}
+      </Button>
+      {(loading || data) && (
+        <section className="mt-10">
+          <h2 className="mb-4 text-lg font-semibold">同步结果</h2>
+          <pre
+            role="log"
+            aria-busy={loading}
+            tabIndex={0}
+            className="max-h-96 overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-5 text-sm leading-6"
+          >
+            {data || "等待服务器响应…"}
+          </pre>
+        </section>
+      )}
+      <section className="mt-12 border-t pt-7">
+        <h2 className="mb-4 text-xl font-semibold">同步策略</h2>
+        <dl className="space-y-5 text-sm leading-6 [overflow-wrap:anywhere] [&_code]:text-foreground [&_dd]:text-muted-foreground [&_dt]:font-semibold">
+          <div>
+            <dt>后台写入</dt>
+            <dd>
+              默认请求 <code>GET /api/dashboard</code> 会返回 <code>[SYNC][SKIPPED]</code>
+              。将环境变量设为 <code>WEREAD_DASHBOARD_SYNC_ENABLED=true</code> 即可启用写入。
+            </dd>
           </div>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-6 shadow-md">
-        <h2 className="mb-3 text-xl font-semibold">当前同步策略</h2>
-        <div className="space-y-3 text-sm text-muted-foreground">
-          <p>
-            默认状态下，<code>GET /api/dashboard</code> 会跳过写库并输出{" "}
-            <code>[SYNC][SKIPPED]</code>。只有设置 <code>WEREAD_DASHBOARD_SYNC_ENABLED=true</code>{" "}
-            后才会调用 <code>syncWRDataToDB</code>。
-          </p>
-          <p>
-            推荐在本地或长时任务环境运行 <code>pnpm backup:db</code>，再运行{" "}
-            <code>pnpm sync:weread:gateway</code>。该路径只需要 <code>DATABASE_URL</code> 和{" "}
-            <code>WEREAD_API_KEY</code>。
-          </p>
-          <p>
-            如果在 Vercel Hobby 上启用 Dashboard 写库，需要确认同步能在 60
-            秒内完成，否则应继续保持关闭。
-          </p>
-        </div>
-      </div>
-    </div>
+          <div>
+            <dt>本地同步</dt>
+            <dd>
+              配置 <code>DATABASE_URL</code> 和 <code>WEREAD_API_KEY</code>，先运行{" "}
+              <code>pnpm backup:db</code> 备份，再运行 <code>pnpm sync:weread:gateway</code>。
+            </dd>
+          </div>
+          <div>
+            <dt>执行时限</dt>
+            <dd>后台同步接口的执行时限为 60 秒。耗时更长的任务请在本地运行。</dd>
+          </div>
+        </dl>
+      </section>
+    </>
   );
 }

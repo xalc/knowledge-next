@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Copy, Loader2, PlayCircle, Wrench } from "lucide-react";
+import { ToolHeader } from "../tool-header";
+import { Copy, Loader2, PlayCircle, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -114,32 +114,20 @@ export default function ReadingSkillsDebugPage() {
   };
 
   return (
-    <div className="container mx-auto max-w-5xl px-4 py-10">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Reading AI Skills Debug</h1>
-          <p className="text-sm text-muted-foreground">
-            调试 `/api/skills/reading` 的 AI native 工具调用（只读）。
-          </p>
-        </div>
-        <Button variant="outline" asChild>
-          <Link href="/utils" className="gap-2">
-            <ArrowLeft className="h-4 w-4" />
-            返回导航
-          </Link>
-        </Button>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
+    <div className="site-width pb-16 pt-6 sm:pt-10">
+      <ToolHeader title="阅读工具调试">
+        查看工具清单或调用 <code>/api/skills/reading</code> 查询数据。所有操作均为只读。
+      </ToolHeader>
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
+        <Card className="min-w-0 rounded-none border-x-0 border-b-0 bg-transparent shadow-none">
+          <CardHeader className="px-0">
             <CardTitle className="flex items-center gap-2 text-lg">
               <Wrench className="h-4 w-4" />
-              Tool 调用
+              调用工具
             </CardTitle>
-            <CardDescription>选择工具，编辑参数 JSON，然后执行 `tools/call`。</CardDescription>
+            <CardDescription>选择工具并填写 JSON 参数。</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 px-0">
             <div className="space-y-2">
               <Label htmlFor="toolName">工具名</Label>
               <Select
@@ -187,16 +175,20 @@ export default function ReadingSkillsDebugPage() {
                 读取 tools/list
               </Button>
             </div>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? (
+              <p role="alert" className="break-all text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
+        <Card className="min-w-0 rounded-none border-x-0 border-b-0 bg-transparent shadow-none">
+          <CardHeader className="px-0">
             <CardTitle className="text-lg">响应结果</CardTitle>
-            <CardDescription>保留原始 JSON，方便本地 AI 直接消费。</CardDescription>
+            <CardDescription>此处显示接口返回的原始 JSON。</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 px-0">
             <div className="space-y-2">
               <Label>tools/list</Label>
               <pre className="max-h-[180px] overflow-auto rounded-md border bg-muted/30 p-3 text-xs">

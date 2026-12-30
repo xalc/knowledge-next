@@ -7,44 +7,31 @@ import {
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
+  DrawerClose,
 } from "@/components/ui/drawer";
-import { Menu } from "lucide-react";
+import { ListTree, X } from "lucide-react";
 import { DocNav } from "./doc-nav";
 import { DocNode } from "@/types/docs";
-import { useState, useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { useState } from "react";
 
-interface MobileNavProps {
-  tree: DocNode[];
-  currentSlug?: string;
-}
-
-export function MobileNav({ tree }: MobileNavProps) {
+export function MobileNav({ tree }: { tree: DocNode[] }) {
   const [open, setOpen] = useState(false);
-  const pathname = usePathname();
-  useEffect(() => {
-    if (open) {
-      setOpen(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
-        <Button
-          variant="outline"
-          size="lg"
-          className="fixed bottom-12 right-1 z-50 -translate-x-1/2 rounded-full bg-background/95 px-6 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/60 md:hidden"
-        >
-          <Menu className="mr-2 h-5 w-5" />
-          导航目录
+        <Button variant="outline" className="h-10 rounded-lg shadow-none">
+          <ListTree aria-hidden />
+          笔记目录
         </Button>
       </DrawerTrigger>
-      <DrawerContent className="h-[85vh]">
-        <DrawerHeader className="border-b">
-          <DrawerTitle>文档导航</DrawerTitle>
+      <DrawerContent className="h-[85dvh] px-5 pb-6" aria-describedby={undefined}>
+        <DrawerHeader className="flex items-center justify-between px-0">
+          <DrawerTitle>笔记目录</DrawerTitle>
+          <DrawerClose aria-label="关闭目录" className="grid h-10 w-10 place-items-center">
+            <X className="h-5 w-5" />
+          </DrawerClose>
         </DrawerHeader>
-        <DocNav tree={tree} mobileView />
+        <DocNav tree={tree} onNavigate={() => setOpen(false)} />
       </DrawerContent>
     </Drawer>
   );

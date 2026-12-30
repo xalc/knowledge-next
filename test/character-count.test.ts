@@ -6,7 +6,6 @@ function createEditor() {
   return new Editor({
     extensions,
     content: "<p></p>",
-    immediatelyRender: false,
   });
 }
 

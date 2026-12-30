@@ -138,6 +138,7 @@ describe("BlogEditor draft autosave", () => {
     renderEditor();
     // Enter edit mode
     await userEvent.click(screen.getByText("编辑"));
+    await userEvent.click(screen.getByText("恢复草稿"));
     // Click the mocked save button
     const saveBtn = screen.getByTestId("save-btn");
     await userEvent.click(saveBtn);

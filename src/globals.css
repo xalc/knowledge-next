@@ -2,73 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Serif+SC:wght@500;700&family=Source+Han+Sans+SC:wght@400;500;700&display=swap");
-
 @layer base {
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background-color: rgba(0, 0, 0, 0.2);
-    border-radius: 5px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background-color: #f0f0f0;
-  }
   :root {
-    --font-sans: "Source Han Sans SC", sans-serif;
-    --font-serif: "Noto Serif SC", serif;
-    --font-mono: "JetBrains Mono", monospace;
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-    --radius: 1rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --font-serif: Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", SimSun, serif;
+    --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --background: 45 25% 98%;
+    --foreground: 40 6% 11%;
+    --card: 45 25% 99%;
+    --card-foreground: var(--foreground);
+    --popover: 45 25% 99%;
+    --popover-foreground: var(--foreground);
+    --primary: 40 6% 11%;
+    --primary-foreground: 45 25% 98%;
+    --secondary: 42 16% 93%;
+    --secondary-foreground: var(--foreground);
+    --muted: 42 16% 93%;
+    --muted-foreground: 40 4% 40%;
+    --accent: 42 16% 92%;
+    --accent-foreground: var(--foreground);
+    --destructive: 0 70% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 40 13% 87%;
+    --input: 40 10% 81%;
+    --ring: 13 75% 45%;
+    --brand: 13 80% 43%;
+    --radius: 0.75rem;
+    --chart-1: 13 80% 49%;
+    --chart-2: 173 42% 35%;
     --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-4: 43 74% 55%;
+    --chart-5: 27 87% 57%;
   }
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --chart-1: 220 70% 50%;
+    color-scheme: dark;
+    --background: 45 5% 10%;
+    --foreground: 45 16% 94%;
+    --card: 45 4% 13%;
+    --popover: 45 4% 14%;
+    --primary: 45 16% 94%;
+    --primary-foreground: 45 5% 10%;
+    --secondary: 40 4% 18%;
+    --muted: 40 4% 18%;
+    --muted-foreground: 42 6% 69%;
+    --accent: 40 4% 21%;
+    --border: 45 4% 23%;
+    --input: 45 4% 30%;
+    --ring: 16 93% 65%;
+    --brand: 16 93% 65%;
+    --chart-1: 16 93% 65%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
@@ -257,5 +239,45 @@
   }
   .font-geek {
     font-family: var(--font-mono);
+  }
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 5.5rem;
+  }
+  ::selection { background-color: hsl(var(--brand) / .2); }
+  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .site-width {
+    width: min(1120px, 100% - clamp(40px, 10vw, 112px));
+    margin-inline: auto;
+  }
+  /* Let the site header wrap its brand and action groups on narrow or enlarged-text viewports. */
+  header > .site-width {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 71px;
+    padding-block: 0.5rem;
+    row-gap: 0.25rem;
+  }
+  header > .site-width > div:last-child {
+    margin-left: auto;
+  }
+  .page-title {
+    font-size: clamp(1.875rem, 4vw, 2.625rem);
+    font-weight: 650;
+    letter-spacing: -.035em;
+    line-height: 1.25;
   }
 }

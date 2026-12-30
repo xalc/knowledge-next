@@ -1,40 +1,33 @@
-import { Metadata } from "next";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ChartNoAxesColumn } from "lucide-react";
+import { getAllBooks } from "@/lib/wereader/wr-db";
+import BooksView from "@/components/wereader/books-view";
+import { toShelfBook } from "@/lib/wereader/shelf-book";
 
 export const metadata: Metadata = {
   title: "我的书架",
   description: "记录读过的每一本书，微信读书同步",
 };
 
-import { Button } from "@/components/ui/button";
-
-import Link from "next/link";
-import { BarChart2 } from "lucide-react";
-import { getAllBooks } from "@/lib/wereader/wr-db";
-import BooksView from "@/components/wereader/books-view";
-
 export const revalidate = 300;
 
 export default async function ReadingPage() {
-  const allBooks = (await getAllBooks()) ?? [];
+  const books = (await getAllBooks()).map(toShelfBook);
 
   return (
-    <div className="mx-8 mt-8 flex flex-col gap-8">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight">我的书架</h1>
-          <p className="text-muted-foreground">记录读过的每一本书</p>
-        </div>
-        <div className="flex items-center gap-4">
-          <Button variant="outline" asChild>
-            <Link href="/reading/stats" className="gap-2">
-              <BarChart2 className="h-4 w-4" />
-              阅读统计
-            </Link>
-          </Button>
-        </div>
+    <>
+      <div className="mb-8 flex items-center justify-between gap-3 sm:mb-10">
+        <h1 className="page-title">我的书架</h1>
+        <Link
+          href="/reading/stats"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted sm:px-4"
+        >
+          <ChartNoAxesColumn className="size-4 text-brand" aria-hidden />
+          阅读统计
+        </Link>
       </div>
-
-      <BooksView books={allBooks} />
-    </div>
+      <BooksView books={books} />
+    </>
   );
 }

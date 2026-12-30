@@ -1,5 +1,4 @@
 import moment from "moment";
-import { BookOpen, BookX, Coffee, BookMarked, BookCheck } from "lucide-react";
 import clsx from "clsx";
 import "moment/locale/zh-cn";
 moment.locale("zh-cn");
@@ -49,42 +48,6 @@ export const groupDataByMonth = (year: number) => {
   }
   return Months;
 };
-export const getGithubBGcolorClassName = (level: number) => {
-  switch (level) {
-    case 0:
-      return "bg-muted dark:bg-zinc-800";
-    case 1:
-      return "bg-green-100 dark:bg-green-800/40";
-    case 2:
-      return "bg-green-300 dark:bg-green-600/60";
-    case 3:
-      return "bg-green-500 dark:bg-green-500/80";
-    case 4:
-      return "bg-green-700 dark:bg-green-400";
-    case 5:
-      return "bg-green-900 dark:bg-green-300";
-    default:
-      return "bg-muted dark:bg-zinc-800";
-  }
-};
-export const getPrimaryBGcolorClassName = (level: number) => {
-  switch (level) {
-    case 0:
-      return "bg-muted";
-    case 1:
-      return "bg-primary/30";
-    case 2:
-      return "bg-primary/50";
-    case 3:
-      return "bg-primary/70";
-    case 4:
-      return "bg-primary/90";
-    case 5:
-      return "bg-primary";
-    default:
-      return "bg-muted";
-  }
-};
 export const getReadingLevel = (value: number, maxValue: number) => {
   const percentage = (value / maxValue) * 100;
   if (percentage === 0) return 0;
@@ -105,14 +68,8 @@ export const getReadingText = (level: number) => {
   return ["未阅读", "短时阅读", "适度阅读", "良好阅读", "深度阅读", "专注阅读"][level];
 };
 
-export const getGridCellClasses = (level: number) => {
-  return clsx(
-    getGithubBGcolorClassName(level),
-    "transition-all duration-200",
-    "hover:ring-2  hover:ring-offset-1 hover:ring-offset-background",
-    "border border-border/50",
+export const getGridCellClasses = (level: number) =>
+  clsx(
+    "rounded-[3px]",
+    ["bg-muted", "bg-brand/20", "bg-brand/40", "bg-brand/60", "bg-brand/80", "bg-brand"][level],
   );
-};
-
-export const getReadingIcon = (level: number) =>
-  [BookX, BookOpen, Coffee, BookMarked, BookCheck, BookCheck][level];

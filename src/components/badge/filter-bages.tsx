@@ -1,29 +1,24 @@
-"use client";
-import { BadgeCard } from "@/components/badge/badge-card";
-
-import { CardTitle } from "@/components/ui/card";
+import { BadgeCard } from "./badge-card";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-export default function BadgeWithActions({ badges }) {
+import type { Badge } from "@/types/badge";
+
+export default function BadgeWithActions({ badges }: { badges: Badge[] }) {
   return (
-    <Accordion type="single" defaultValue="skills" collapsible className="mx-6 my-6">
-      <AccordionItem value={"skills"} className="rounded-xl border px-6">
-        <AccordionTrigger className="hover:no-underline">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-2xl">徽章墙</CardTitle>
-          </div>
+    <Accordion type="single" defaultValue="badges" collapsible>
+      <AccordionItem value="badges">
+        <AccordionTrigger className="py-6 text-xl font-semibold hover:text-brand hover:no-underline">
+          徽章墙
         </AccordionTrigger>
         <AccordionContent>
-          <div className="flex flex-wrap gap-2 rounded-lg">
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {badges.map(badge => (
-                <BadgeCard key={badge.id} badge={badge} />
-              ))}
-            </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {badges.map(badge => (
+              <BadgeCard key={badge.id} badge={badge} />
+            ))}
           </div>
         </AccordionContent>
       </AccordionItem>

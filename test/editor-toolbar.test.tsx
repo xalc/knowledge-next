@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Editor } from "@tiptap/core";
@@ -8,11 +8,35 @@ import Text from "@tiptap/extension-text";
 import StarterKit from "@tiptap/starter-kit";
 import EditorToolbar from "@/components/blogs/editor-toolbar";
 
+// jsdom does not implement DOM measurement APIs used by prosemirror-view
+// (singleRect / coordsAtPos / scrollToSelection). Provide minimal mocks.
+beforeAll(() => {
+  const rect = {
+    width: 100,
+    height: 20,
+    top: 0,
+    left: 0,
+    bottom: 20,
+    right: 100,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  };
+  if (!Element.prototype.getClientRects) {
+    Element.prototype.getClientRects = vi.fn(() => [rect] as unknown as DOMRectList);
+  }
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = vi.fn(() => [rect] as unknown as DOMRectList);
+  }
+  if (!Range.prototype.getBoundingClientRect) {
+    Range.prototype.getBoundingClientRect = vi.fn(() => rect as DOMRect);
+  }
+});
+
 function createEditor() {
   return new Editor({
     extensions: [Document, Paragraph, Text, StarterKit.configure({ document: false })],
     content: "<p>hello world</p>",
-    immediatelyRender: false,
   });
 }
 

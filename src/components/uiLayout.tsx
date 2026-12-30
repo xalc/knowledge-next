@@ -1,58 +1,31 @@
-"use client";
-import { usePathname } from "next/navigation";
+import Link from "next/link";
 import Header from "./header/header";
-import { Link } from "./ui/link";
-
 import { RouteTransition } from "@/components/transition/route-transition";
-import { ProgressTranstion } from "./transition/progress-transition";
-import SmallHeader from "./header/small-header";
-export default function UILayout({ children }) {
-  const pathname = usePathname();
-  const landingPage = pathname === "/";
 
-  if (landingPage) {
-    return (
-      <>
-        <meta
-          name="google-site-verification"
-          content="_lv6oskWRfi00Z3rjMkNWOr9jHofZIU71abSExDAeUs"
-        />
-        <div className="flex min-h-screen flex-col">
-          <SmallHeader />
-
-          <main className="w-auto flex-1">
-            <ProgressTranstion>{children}</ProgressTranstion>
-          </main>
-
-          <footer className="flex w-full shrink-0 basis-16 items-center justify-center border shadow-xl">
-            <p>
-              <Link href="mailto:huntxalc@gmail.com">HunterX</Link> ©{" "}
-              <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
-                陕ICP备2024057216号-1
-              </a>
-            </p>
-            {/* <PWA /> */}
-          </footer>
-        </div>
-      </>
-    );
-  }
+export default function UILayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
+      <a
+        className="sr-only z-50 bg-background focus:not-sr-only focus:fixed focus:p-4"
+        href="#main"
+      >
+        跳至正文
+      </a>
       <Header />
-
-      <main className="w-auto flex-1">
+      <main className="min-w-0 flex-1" id="main">
         <RouteTransition>{children}</RouteTransition>
       </main>
-
-      <footer className="flex w-full shrink-0 basis-16 items-center justify-center border shadow-xl">
-        <p>
-          <Link href="mailto:huntxalc@gmail.com">HunterX</Link> ©{" "}
+      <footer className="border-t text-sm text-muted-foreground">
+        <div className="site-width flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-7 [&_a:hover]:text-brand">
+          <a href="mailto:huntxalc@gmail.com">© HunterX</a>
+          <div className="flex gap-5">
+            <Link href="/badges">技能认证</Link>
+            <Link href="/about">关于我</Link>
+          </div>
           <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
             陕ICP备2024057216号-1
           </a>
-        </p>
-        {/* <PWA /> */}
+        </div>
       </footer>
     </div>
   );

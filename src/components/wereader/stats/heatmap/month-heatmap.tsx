@@ -15,7 +15,8 @@ export default function MonthHeatmap({ summarys, year, lastSyncTime }: HeatmapPr
       {months.map((month, index) => (
         <section key={index} data-calendar>
           <h3 className="mb-3 font-semibold">{index + 1} 月</h3>
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-muted-foreground">
+          {/* 157px = 7 × 19px cells + 6 × 4px gaps, so each cell lands on whole pixels */}
+          <div className="grid max-w-[157px] grid-cols-7 gap-1 text-center text-[11px] text-muted-foreground">
             {weekDayLabels.map(day => (
               <div key={day} className="mb-1">
                 {day}

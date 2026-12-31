@@ -6,12 +6,19 @@ export default function Heatmap({ summarys, year, lastSyncTime }: HeatmapProps) 
   const maxSeconds = summarys.reduce((max, item) => Math.max(max, item.readingSeconds), 0);
   const seconds = new Map(summarys.map(item => [Number(item.id), item.readingSeconds]));
   const weeks = getWeeksOfYear(year);
+  // Cap the grid so each 1fr track resolves to exactly 16px with 4px gaps (gap-1).
+  // Fractional track widths make the cells snap to uneven pixel widths and read as blurry.
+  const cellSize = 16;
+  const gridWidth = 28 + weeks.length * (cellSize + 4);
 
   return (
     <TooltipProvider delayDuration={100}>
       <div
         className="grid items-end gap-1 text-xs text-muted-foreground"
-        style={{ gridTemplateColumns: `28px repeat(${weeks.length}, minmax(0, 1fr))` }}
+        style={{
+          gridTemplateColumns: `28px repeat(${weeks.length}, minmax(0, 1fr))`,
+          maxWidth: gridWidth,
+        }}
         data-calendar
       >
         <div className="grid grid-rows-[repeat(7,1fr)] gap-1 self-stretch pt-7">

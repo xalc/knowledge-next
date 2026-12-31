@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils";
 import ReadingStats from "./reading-stats";
 import Heatmap from "./heatmap/heatmap";
 import MonthHeatmap from "./heatmap/month-heatmap";
-import { getGridCellClasses, getLongestStreak, getReadingText } from "./utils";
+import { getLongestStreak, getReadingText } from "./utils";
+import HeatCell from "./heatmap/heat-cell";
 import YearCompare from "./year-compare";
 import CategoryBars from "./category-bars";
 import AuthorPicks from "./author-picks";
@@ -261,11 +262,9 @@ function ReportBody({
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <span className="mr-1">少</span>
             {[0, 1, 2, 3, 4, 5].map(level => (
-              <span
-                key={level}
-                title={getReadingText(level)}
-                className={cn(getGridCellClasses(level), "size-3.5")}
-              />
+              <span key={level} title={getReadingText(level)} className="size-3.5">
+                <HeatCell level={level} />
+              </span>
             ))}
             <span className="ml-1">多</span>
           </div>

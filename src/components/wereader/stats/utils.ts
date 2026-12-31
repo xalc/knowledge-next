@@ -43,10 +43,16 @@ export const getReadingText = (level: number) => {
   return ["未阅读", "短时阅读", "适度阅读", "良好阅读", "深度阅读", "专注阅读"][level];
 };
 
-export const getGridCellClasses = (level: number) =>
+export const getGridCellFillClasses = (level: number) =>
   clsx(
-    "rounded-[3px]",
-    ["bg-muted", "bg-brand/20", "bg-brand/40", "bg-brand/60", "bg-brand/80", "bg-brand"][level],
+    [
+      "fill-muted",
+      "fill-brand/20",
+      "fill-brand/40",
+      "fill-brand/60",
+      "fill-brand/80",
+      "fill-brand",
+    ][level],
   );
 
 export function getLongestStreak(summarys: { id: string; readingSeconds: number }[]) {

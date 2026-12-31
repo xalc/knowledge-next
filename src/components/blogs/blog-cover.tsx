@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import { isSupportedCoverUrl } from "@/lib/blogs/cover";
 
 function firstCharacter(title: string) {
   return Array.from(title.trim())[0] ?? "H";
@@ -74,7 +75,7 @@ export function BlogCover({
       {!failed && (
         <Image
           src={src}
-          unoptimized={src.startsWith("/images/")}
+          unoptimized={src.startsWith("/") || !isSupportedCoverUrl(src)}
           alt=""
           fill
           sizes={sizes}

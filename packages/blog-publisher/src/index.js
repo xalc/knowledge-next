@@ -68,7 +68,9 @@ export function validateExpectedUpdatedAt(value) {
   ) {
     throw new Error("更新必须提供 expectedUpdatedAt（带时区的 ISO 时间，可从文章详情复制）");
   }
-  if (Number.isNaN(Date.parse(value))) throw new Error("expectedUpdatedAt 不是有效的 ISO 时间");
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== value)
+    throw new Error("expectedUpdatedAt 必须是标准 ISO 时间戳");
   return value;
 }
 
@@ -118,6 +120,11 @@ function isRemoteRef(ref) {
   );
 }
 
+function isSiteRelativeRef(ref) {
+  if (ref.includes("\\") || /[\p{Cc}]/u.test(ref)) throw new Error("图片路径包含非法字符");
+  return ref.startsWith("/") && !ref.startsWith("//");
+}
+
 function resolveLocalImage(rawRef, markdownDir) {
   let filePath;
   try {
@@ -146,13 +153,16 @@ function prepareImages(markdown, localRefs) {
   const tokens = marked.lexer(markdown);
   for (const block of tokens) {
     if (block.type !== "paragraph") continue;
-    const images = block.tokens.filter(token => token.type === "image" && !isRemoteRef(token.href));
+    const images = block.tokens.filter(
+      token => token.type === "image" && !isRemoteRef(token.href) && !isSiteRelativeRef(token.href),
+    );
     if (!images.length) continue;
     if (block.tokens.some(token => token.type !== "image" && token.raw.trim())) {
       throw new Error("本地正文图片需要独占一段");
     }
     for (const image of images) localRefs.set(image.href, image.href);
   }
+  if (!localRefs.size) return () => markdown;
   return urls =>
     tokens
       .map(block => {
@@ -167,7 +177,8 @@ function prepareImages(markdown, localRefs) {
             .map(token => {
               if (token.type !== "image" || !localRefs.has(token.href)) return token.raw;
               const alt = token.text.replace(/[\\[\]]/g, "\\$&");
-              return `![${alt}](${urls.get(localRefs.get(token.href))})`;
+              const title = token.title ? ` "${token.title.replace(/[\\"]/g, "\\$&")}"` : "";
+              return `![${alt}](${urls.get(localRefs.get(token.href))}${title})`;
             })
             .join("") + block.raw.slice(block.text.length)
         );
@@ -208,9 +219,9 @@ export function readPostFile(file, options = {}) {
   const expectedUpdatedAt = options.expectedUpdatedAt ?? metadata.expectedUpdatedAt;
   if (mode === "update") normalizeExpectedUpdatedAt(expectedUpdatedAt);
 
-  const originalCover =
-    typeof metadata.cover === "string" && metadata.cover.trim() ? metadata.cover.trim() : undefined;
-  const coverIsLocal = originalCover !== undefined && !isRemoteRef(originalCover);
+  const originalCover = typeof metadata.cover === "string" ? metadata.cover.trim() : undefined;
+  const coverIsLocal =
+    Boolean(originalCover) && !isRemoteRef(originalCover) && !isSiteRelativeRef(originalCover);
   const markdownDir = path.dirname(absolutePath);
   const localRefs = new Map();
   const render = prepareImages(markdown, localRefs);
@@ -236,7 +247,7 @@ export function readPostFile(file, options = {}) {
   if (options.model) payload.model = options.model;
   const tags = normalizeTags(metadata.tags);
   if (tags !== undefined) payload.tags = tags;
-  if (originalCover) payload.cover = coverIsLocal ? "" : originalCover;
+  if (originalCover !== undefined) payload.cover = coverIsLocal ? "" : originalCover;
   if (mode === "create" || markdown.trim()) payload.content = markdown;
   if (mode === "update") payload.expectedUpdatedAt = normalizeExpectedUpdatedAt(expectedUpdatedAt);
 

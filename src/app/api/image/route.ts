@@ -1,39 +1,72 @@
-import path from "path";
-import fs from "fs/promises";
+import path from "node:path";
+import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
 
-export async function GET(req) {
-  const { searchParams } = new URL(req.url);
-  const src = searchParams.get("src"); // 获取查询参数中的 src
+const imageTypes = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+]);
 
-  if (!src) {
-    // 如果 src 参数不存在，返回 400 错误
-    return NextResponse.json({ error: 'Missing "src" query parameter' }, { status: 400 });
+function isImage(file: Buffer, contentType: string) {
+  if (contentType === "image/png")
+    return file.subarray(0, 8).toString("hex") === "89504e470d0a1a0a";
+  if (contentType === "image/jpeg") return file.subarray(0, 3).toString("hex") === "ffd8ff";
+  if (contentType === "image/gif") return /^GIF8[79]a$/.test(file.subarray(0, 6).toString("ascii"));
+  return (
+    file.subarray(0, 4).toString("ascii") === "RIFF" &&
+    file.subarray(8, 12).toString("ascii") === "WEBP"
+  );
+}
+
+export async function GET(request: Request) {
+  const src = new URL(request.url).searchParams.get("src");
+  if (!src) return NextResponse.json({ error: 'Missing "src" query parameter' }, { status: 400 });
+
+  // Markdown image references may themselves be percent-encoded.
+  let imagePath: string;
+  try {
+    imagePath = decodeURIComponent(src);
+  } catch {
+    return NextResponse.json({ error: "Invalid image path" }, { status: 400 });
+  }
+  if (
+    path.isAbsolute(imagePath) ||
+    /[\\\0]/.test(imagePath) ||
+    imagePath.split("/").includes("..")
+  ) {
+    return NextResponse.json({ error: "Invalid image path" }, { status: 400 });
   }
 
-  // 构造图片文件的绝对路径
-  const filePath = path.join(process.cwd(), "src", "notes", decodeURIComponent(src));
+  const contentType = imageTypes.get(path.extname(imagePath).toLowerCase());
+  if (!contentType) return NextResponse.json({ error: "Unsupported image type" }, { status: 415 });
 
   try {
-    // 检查文件是否存在并读取
+    const root = await fs.realpath(path.join(process.cwd(), "src", "notes"));
+    const filePath = await fs.realpath(path.join(root, imagePath));
+    const relative = path.relative(root, filePath);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return NextResponse.json({ error: "Image not found or inaccessible" }, { status: 404 });
+    }
+    if (!(await fs.stat(filePath)).isFile()) {
+      return NextResponse.json({ error: "Image not found or inaccessible" }, { status: 404 });
+    }
+
     const file = await fs.readFile(filePath);
-
-    // 根据文件扩展名设置 MIME 类型
-    const contentType = src.endsWith(".png")
-      ? "image/png"
-      : src.endsWith(".jpg") || src.endsWith(".jpeg")
-        ? "image/jpeg"
-        : "application/octet-stream";
-
-    return new NextResponse(file, {
-      headers: {
-        "Content-Type": contentType,
-      },
+    if (!isImage(file, contentType)) {
+      return NextResponse.json({ error: "Invalid image content" }, { status: 415 });
+    }
+    return new NextResponse(new Uint8Array(file), {
+      headers: { "Content-Type": contentType, "X-Content-Type-Options": "nosniff" },
     });
-  } catch (error) {
-    console.error("Error reading file:", error);
-
-    // 如果文件未找到或读取失败，返回 404 错误
+  } catch {
     return NextResponse.json({ error: "Image not found or inaccessible" }, { status: 404 });
   }
 }

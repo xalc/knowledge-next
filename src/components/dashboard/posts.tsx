@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -22,6 +22,12 @@ import {
   getManagedPost,
   listManagedPosts,
   updateManagedPost,
+  setManagedPostStatus,
+  listManagedPostRevisions,
+  getManagedPostRevision,
+  restoreManagedPostRevision,
+  type ManagedPostRevision,
+  type ManagedRevisionDetail,
   type ManagedPostDetail,
   type ManagedPostSummary,
 } from "@/app/dashboard/actions";
@@ -62,6 +68,12 @@ export default function PostsDashboardPage() {
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [draft, setDraft] = useState({ title: "", description: "", tags: "", cover: "" });
   const [saving, setSaving] = useState(false);
+  const [historySlug, setHistorySlug] = useState<string | null>(null);
+  const [revisions, setRevisions] = useState<ManagedPostRevision[]>([]);
+  const [revisionDetail, setRevisionDetail] = useState<ManagedRevisionDetail | null>(null);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const historyRequest = useRef(0);
+  const detailRequestSeq = useRef<Record<string, number>>({});
 
   const pageCount = useMemo(() => Math.max(1, Math.ceil(total / 20)), [total]);
 
@@ -88,17 +100,32 @@ export default function PostsDashboardPage() {
   }, [query, source, from, to, page]);
 
   const loadDetail = async (slug: string) => {
-    const cached = details[slug];
-    if (cached) return cached;
+    const requestId = (detailRequestSeq.current[slug] ?? 0) + 1;
+    detailRequestSeq.current[slug] = requestId;
     setBusySlug(slug);
     const result = await getManagedPost(slug);
-    setBusySlug(null);
+    if (detailRequestSeq.current[slug] !== requestId) {
+      return null;
+    }
+    setBusySlug(current => (current === slug ? null : current));
     if (!result.ok || !result.post) {
       setMessage(result.message ?? "文章详情读取失败。");
       return null;
     }
     setDetails(current => ({ ...current, [slug]: result.post as ManagedPostDetail }));
     return result.post;
+  };
+
+  const invalidateDetail = async (slug: string) => {
+    detailRequestSeq.current[slug] = (detailRequestSeq.current[slug] ?? 0) + 1;
+    setDetails(current => {
+      const next = { ...current };
+      delete next[slug];
+      return next;
+    });
+    if (expandedSlug === slug) {
+      await loadDetail(slug);
+    }
   };
 
   const togglePreview = async (slug: string) => {
@@ -138,6 +165,7 @@ export default function PostsDashboardPage() {
         setEditingSlug(null);
         const refreshed = await listManagedPosts({ query, source, from, to, page });
         if (refreshed.ok) setPosts(refreshed.posts ?? []);
+        await invalidateDetail(post.slug);
       }
       return;
     }
@@ -160,6 +188,76 @@ export default function PostsDashboardPage() {
     );
     setEditingSlug(null);
     setMessage("文章信息已保存，公开页面缓存已刷新。");
+    await invalidateDetail(post.slug);
+  };
+
+  const refreshList = async () => {
+    const result = await listManagedPosts({ query, source, from, to, page });
+    if (result.ok) {
+      setPosts(result.posts ?? []);
+      setTotal(result.total ?? 0);
+      setSources(result.sources ?? []);
+    }
+  };
+
+  const openHistory = async (slug: string) => {
+    const request = ++historyRequest.current;
+    setHistorySlug(slug);
+    setRevisionDetail(null);
+    setRevisions([]);
+    const result = await listManagedPostRevisions(slug);
+    if (historyRequest.current !== request) return;
+    if (result.ok) setRevisions(result.revisions ?? []);
+    else setMessage(result.message ?? "历史版本读取失败。");
+  };
+
+  const previewRevision = async (slug: string, revisionId: string) => {
+    const request = ++historyRequest.current;
+    const result = await getManagedPostRevision(slug, revisionId);
+    if (historyRequest.current !== request) return;
+    if (result.ok && result.revision) setRevisionDetail(result.revision);
+    else setMessage(result.message ?? "版本读取失败。");
+  };
+
+  const changeStatus = async (post: ManagedPostSummary) => {
+    setLifecycleBusy(true);
+    try {
+      const status = post.status === "unpublished" ? "published" : "unpublished";
+      const result = await setManagedPostStatus({
+        slug: post.slug,
+        expectedUpdatedAt: post.updatedAt,
+        status,
+      });
+      setMessage(
+        result.ok
+          ? status === "published"
+            ? "文章已重新发布。"
+            : "文章已下架。"
+          : (result.message ?? "状态更新失败。"),
+      );
+      await refreshList();
+      await invalidateDetail(post.slug);
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
+  const restoreRevision = async (post: ManagedPostSummary, revisionId: string) => {
+    if (!window.confirm("恢复此版本的标题、摘要、封面、标签和正文？当前版本会保留。")) return;
+    setLifecycleBusy(true);
+    try {
+      const result = await restoreManagedPostRevision({
+        slug: post.slug,
+        revisionId,
+        expectedUpdatedAt: post.updatedAt,
+      });
+      setMessage(result.ok ? "历史版本已恢复。" : (result.message ?? "恢复失败。"));
+      await refreshList();
+      await invalidateDetail(post.slug);
+      await openHistory(post.slug);
+    } finally {
+      setLifecycleBusy(false);
+    }
   };
 
   const copyLink = async (slug: string) => {
@@ -187,7 +285,7 @@ export default function PostsDashboardPage() {
           </p>
           <h1 className="text-3xl font-semibold tracking-tight">文章管理</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            搜索、预览和导出文章，或更新标题、摘要、标签与封面。正文和删除操作不在此后台提供。
+            搜索、预览和导出文章，维护文章信息、发布状态及历史版本。
           </p>
         </div>
         <Button asChild variant="outline">
@@ -305,6 +403,9 @@ export default function PostsDashboardPage() {
                     <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
                       {post.source}
                     </span>
+                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs">
+                      {post.status === "unpublished" ? "已下架" : "已发布"}
+                    </span>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{post.description}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
@@ -339,13 +440,80 @@ export default function PostsDashboardPage() {
                   <Button variant="outline" size="sm" onClick={() => startEdit(post)}>
                     <Pencil className="mr-1.5 h-3.5 w-3.5" /> 编辑信息
                   </Button>
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href={`/blogs/${post.slug}`} target="_blank" rel="noreferrer">
-                      <ArrowUpRight className="mr-1.5 h-3.5 w-3.5" /> 打开文章
-                    </Link>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={lifecycleBusy || saving}
+                    onClick={() => void changeStatus(post)}
+                  >
+                    {post.status === "unpublished" ? "重新发布" : "下架"}
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (historySlug === post.slug) {
+                        historyRequest.current++;
+                        setHistorySlug(null);
+                      } else void openHistory(post.slug);
+                    }}
+                  >
+                    历史版本
+                  </Button>
+                  {post.status !== "unpublished" && (
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href={`/blogs/${post.slug}`} target="_blank" rel="noreferrer">
+                        <ArrowUpRight className="mr-1.5 h-3.5 w-3.5" /> 打开文章
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </div>
+
+              {historySlug === post.slug && (
+                <section className="mt-5 space-y-3 border-t pt-4" aria-label="历史版本">
+                  <h3 className="font-medium">历史版本</h3>
+                  {revisions.length === 0 && (
+                    <p className="text-sm text-muted-foreground">暂无历史版本。</p>
+                  )}
+                  {revisions.map(revision => (
+                    <div key={revision.id} className="flex flex-wrap items-center gap-3 text-sm">
+                      <span className="flex-1">
+                        {revision.title} · {formatDate(revision.previousUpdatedAt)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void previewRevision(post.slug, revision.id)}
+                      >
+                        查看版本
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={lifecycleBusy || saving}
+                        onClick={() => void restoreRevision(post, revision.id)}
+                      >
+                        恢复版本
+                      </Button>
+                    </div>
+                  ))}
+                  {revisionDetail && (
+                    <div className="space-y-2 rounded-lg bg-muted p-3">
+                      <p className="font-medium">{revisionDetail.title}</p>
+                      <p className="text-sm">{revisionDetail.description}</p>
+                      {revisionDetail.warnings.map(warning => (
+                        <p key={warning} className="text-sm text-amber-700">
+                          {warning}
+                        </p>
+                      ))}
+                      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-sm">
+                        {revisionDetail.markdown}
+                      </pre>
+                    </div>
+                  )}
+                </section>
+              )}
 
               {editingSlug === post.slug && (
                 <div className="mt-5 grid gap-3 border-t pt-4 md:grid-cols-2">

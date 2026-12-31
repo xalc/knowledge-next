@@ -1,5 +1,11 @@
-import { prisma } from "@/lib/prisma";
-import { blobHost, validBatch, discardUploads, sweepUploads } from "@/lib/blogs/uploads";
+import {
+  validBatch,
+  beginUpload,
+  finishUpload,
+  discardUploads,
+  sweepUploads,
+} from "@/lib/blogs/uploads";
+import { blobHost } from "@/lib/blogs/cover";
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
@@ -83,32 +89,41 @@ export async function POST(request: Request): Promise<NextResponse> {
   const batch = request.headers.get("x-upload-batch");
   if (batch !== null && !validBatch(batch)) return fail(400, "图片批次无效");
   const pathname = `tt_images/ai/${batch ? randomUUID() + "/" : ""}${hash}.${extension}`;
+  const expectedUrl = `https://${blobHost()}/${pathname}`;
 
-  try {
-    if (batch) {
+  if (batch) {
+    try {
       await sweepUploads().catch(error => console.error("清理过期配图失败", error));
-      const url = `https://${blobHost()}/${pathname}`;
-      await prisma.blogUpload.upsert({
-        where: { id: batch, cleaning: false },
-        create: { id: batch, urls: [url] },
-        update: { urls: { push: url } },
-      });
+      await beginUpload(batch, expectedUrl);
+    } catch {
+      return fail(409, "图片批次已失效或无法登记");
     }
-    const result = await put(pathname, buffer, {
+  }
+
+  let result: Awaited<ReturnType<typeof put>>;
+  try {
+    result = await put(pathname, buffer, {
       access: "public",
       addRandomSuffix: false,
       contentType,
     });
-
-    return NextResponse.json({
-      ok: true,
-      url: result.url,
-      pathname: result.pathname ?? pathname,
-    });
   } catch (error) {
+    if (batch)
+      await finishUpload(batch, expectedUrl).catch(() => console.error("图片批次清理待重试"));
     console.error("AI Upload 上传失败:", error);
     return fail(500, "图片上传失败，请稍后重试");
   }
+
+  if (batch) {
+    try {
+      if (!(await finishUpload(batch, expectedUrl, result.url))) {
+        return fail(409, "图片批次已取消");
+      }
+    } catch {
+      return fail(500, "图片批次登记失败，请稍后重试");
+    }
+  }
+  return NextResponse.json({ ok: true, url: result.url, pathname: result.pathname ?? pathname });
 }
 
 export async function DELETE(request: Request) {

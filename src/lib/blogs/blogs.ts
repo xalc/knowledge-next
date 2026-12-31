@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { permanentRedirect } from "next/navigation";
 import { unstable_cache } from "next/cache";
+import { publishedPosts } from "./publication";
 
 // Only send display fields to the public list and home page.
 const publicSummary = {
@@ -18,6 +19,7 @@ const getPosts = unstable_cache(
   async () => {
     try {
       const allPosts = await prisma.post.findMany({
+        where: publishedPosts,
         select: publicSummary,
         orderBy: {
           createdAt: "desc",
@@ -38,6 +40,7 @@ const getRecentPosts = unstable_cache(
   async () => {
     try {
       const allPosts = await prisma.post.findMany({
+        where: publishedPosts,
         select: publicSummary,
         orderBy: {
           createdAt: "desc",
@@ -61,6 +64,7 @@ const lookupPost = unstable_cache(
       const post = await prisma.post.findUnique({
         where: {
           slug: slug,
+          ...publishedPosts,
         },
         include: {
           postcontent: true,
@@ -70,7 +74,7 @@ const lookupPost = unstable_cache(
       const alias = await prisma.postSlug.findUnique({ where: { slug } });
       if (!alias) return null;
       return await prisma.post.findUnique({
-        where: { id: alias.postId },
+        where: { id: alias.postId, ...publishedPosts },
         include: { postcontent: true },
       });
     } catch (e) {
@@ -92,6 +96,7 @@ const getAllTags = unstable_cache(
   async () => {
     try {
       const posts = await prisma.post.findMany({
+        where: publishedPosts,
         select: {
           metadata: true,
         },

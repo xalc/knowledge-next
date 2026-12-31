@@ -63,3 +63,24 @@ describe("文章封面", () => {
     expect(img?.getAttribute("src")).toContain("lake.webp");
   });
 });
+
+it("keeps site-relative covers outside /images/ compatible with Next image constraints", () => {
+  const { container } = render(
+    <BlogCover src="/cover.png" className="aspect-[2/1] w-40" sizes="160px" fallbackTitle="封面" />,
+  );
+  expect(new URL(container.querySelector("img")!.src).pathname).toBe("/cover.png");
+});
+
+it("renders an unchanged legacy remote cover without invoking the restricted image optimizer", () => {
+  const { container } = render(
+    <BlogCover
+      src="https://legacy.example/cover.png"
+      className="aspect-[2/1] w-40"
+      sizes="160px"
+      fallbackTitle="旧封面"
+    />,
+  );
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(
+    "https://legacy.example/cover.png",
+  );
+});

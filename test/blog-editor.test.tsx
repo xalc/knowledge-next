@@ -225,3 +225,10 @@ describe("Blog article reading view", () => {
     expect(estimateReadingMinutes("中".repeat(301))).toBe(2);
   });
 });
+
+it("renders stored Markdown when legacy format metadata is missing", () => {
+  render(
+    <BlogEditor post={{ ...basePost, postcontent: { markdown: "Recovered **Markdown**" } }} />,
+  );
+  expect(screen.getByText("Markdown").tagName).toBe("STRONG");
+});

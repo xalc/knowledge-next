@@ -5,14 +5,30 @@
 ## 内容兼容与更新
 
 - [数据模型](../../prisma/schema.prisma)中，旧文章继续读取 PostContent.content，新文章按 format=markdown 读取 markdown。发布前直接检查 Markdown 语法。阅读页用 React Markdown 和 GFM 渲染，禁用原始 HTML。
-- [API](../../src/lib/blogs/ai-post.ts) 按令牌绑定作者。旧文读取时才转换为 Markdown，转换警告跟随结果返回。只改元数据会保留正文。首次用 Markdown 更新旧文保留原 JSON，后续更新不会生成版本快照。
+- 状态为 `published` / `unpublished`；旧记录无 `status` 时按 `published` 处理，无需回填。AI 发布立即公开，正文或元数据更新不改变发布状态。下架与重新发布由 Dashboard 作者操作，状态更新同样依赖 `expectedUpdatedAt`。下架文在公开列表、详情、历史 slug 跳转和站点地图中均隐藏；`get` / `list` 接口返回 `status`。
+- [API](../../src/lib/blogs/ai-post.ts) 按令牌绑定作者。旧文读取时才转换为 Markdown，转换警告跟随结果返回。只改元数据会保留正文。每次成功的正文/信息更新或版本恢复都在同一事务中保存上一版本到 `PostRevision`；Dashboard 作者可查看历次版本并恢复正文和元数据，canonical slug 与发布状态独立管理，不随恢复回滚。
 - 发布使用支持事务的 MongoDB 副本集。更新时先在事务内用作者、文章 ID 和 expectedUpdatedAt 条件更新文章，匹配后再写正文。冲突返回 409。遇到冲突请先比较修改，再决定如何提交。PostSlug 在同一事务中登记历史地址，读取时通过文章 ID 跳转至当前 slug。
-- 图片独立上传到公开 Blob。预检不会上传图片。发布失败时按 BlogUpload 批次回收图片，异常中断后由后续上传触发过期清理。频率限制按服务进程计数，多实例不共享计数。
-- 作者可从 `/dashboard/posts` 编辑元数据或导出 Markdown。导出文件带 expectedUpdatedAt，可用于 `blog update`。历史转换警告保存在 YAML 中，不自动授权有损更新。旧浏览器草稿从 `/blogs/new` 下载为 JSON，原值保留在本地。
+- 图片独立上传到公开 Blob。预检不会上传图片。批次首次上传时登记 `pending` 计数，所有 `put()` 完成后才能提交文章或执行回收；取消时先标记 `cleaning`，仍有上传在途时延后清理，异常中断后由后续带批次的上传触发超过 24 小时的过期回收。频率限制按服务进程计数，多实例不共享计数。
+- 配图 URL 支持本站 `/` 路径；封面兼容 Dashboard 允许的 HTTPS 主机，旧封面原样保留，`cover: ''` 表示明确清除。
+- 作者可从 `/dashboard/posts` 编辑元数据、管理上下架与版本历史，或导出 Markdown。导出文件带 expectedUpdatedAt，可用于 `blog update`。历史转换警告保存在 YAML 中，不自动授权有损更新。旧浏览器草稿从 `/blogs/new` 下载为 JSON，原值保留在本地。
+
+## 隔离集成验证
+
+`test/blog-integration.test.ts` 使用真实 Prisma 和本机 MongoDB 副本集。常规 `pnpm test` 在未设置测试连接串时跳过该套件。先准备独立的 `rs0` 副本集及全新数据库，测试只接受本机 `127.0.0.1` 下以 `knowledge_blog_test_` 开头的数据库名。
+
+```sh
+export BLOG_INTEGRATION_DATABASE_URL='mongodb://127.0.0.1:27028/knowledge_blog_test_run1?replicaSet=rs0&directConnection=true'
+DATABASE_URL="$BLOG_INTEGRATION_DATABASE_URL" pnpm exec prisma db push --skip-generate
+pnpm exec vitest run test/blog-integration.test.ts
+```
+
+实际 Blob 验证需通过测试进程环境变量提供 `BLOG_INTEGRATION_BLOB_TOKEN` 和对应的 `BLOG_INTEGRATION_BLOB_HOST`。仅使用随机生成的测试批次和图片路径，测试结束时验证这些对象均已删除。该套件覆盖正常提交、取消、并发上传、失败发布和过期批次回收。禁止将连接串、存储令牌或业务样本写入仓库。
+
+Next.js 16 下，公开博客、首页近期文章、文章管理和 AI Post 读取路径的 Service Worker 使用 NetworkOnly，避免浏览器缓存继续返回下架文章或作者数据。
 
 ## 上线检查
 
-1. 确认数据库支持事务，现有 slug 与 contentId 唯一索引有效。先备份，在测试环境用旧文样本核对渲染和导出。无须批量改写旧文章。
+1. 确认数据库支持事务，现有 slug 与 contentId 唯一索引有效。先备份，在测试环境验证 Prisma schema 新增的 `PostRevision` collection 索引，并用旧文样本核对渲染和导出；旧文章无需回填 `status`。
 2. 设置站点环境变量，按需配置 Blob 主机名。用独立测试账号检查鉴权、图片上传、公开页面和并发冲突，再切换正式站点。
 3. 如需暂停工具写入，移除服务端 AI_POST_TOKEN 并重新部署。回滚应用前确保目标版本能读 Markdown，旧编辑器版本无法显示仅有 Markdown 的新文章。
 

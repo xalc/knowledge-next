@@ -1,9 +1,13 @@
 "use server";
 
 import { revalidateTag } from "next/cache";
+import type { PostStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/dal";
-import { legacyToMarkdown } from "@/lib/blogs/legacy-markdown";
+import { contentAsMarkdown } from "@/lib/blogs/content-markdown";
+import { isSupportedCoverUrl } from "@/lib/blogs/cover";
+import { publicationStatus } from "@/lib/blogs/publication";
+import { revisionContentData, revisionPostData, savePostRevision } from "@/lib/blogs/revisions";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -23,6 +27,7 @@ type ManagedPostRecord = {
   cover: string | null;
   createdAt: Date;
   updatedAt: Date;
+  status?: PostStatus | null;
   metadata: { tags?: string[]; date?: string; author?: string };
   provenance?: Provenance | null;
   postcontent?: {
@@ -43,6 +48,7 @@ export type ManagedPostSummary = {
   date: string;
   createdAt: string;
   updatedAt: string;
+  status: PostStatus;
 };
 
 export type ManagedPostDetail = ManagedPostSummary & {
@@ -60,6 +66,53 @@ export type ManagedPostListResult = {
   limit?: number;
   sources?: string[];
 };
+
+export type ManagedPostRevision = {
+  id: string;
+  title: string;
+  description: string;
+  previousUpdatedAt: string;
+  createdAt: string;
+};
+
+export type ManagedRevisionDetail = ManagedPostRevision & { markdown: string; warnings: string[] };
+
+type ManagedMutationResult = {
+  ok: boolean;
+  conflict?: boolean;
+  message?: string;
+  updatedAt?: string;
+};
+
+function readVersion(value: unknown): Date | null {
+  if (typeof value !== "string") return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString() === value ? date : null;
+}
+
+function conflictResult(): ManagedMutationResult {
+  return { ok: false, conflict: true, message: "文章在你编辑期间已被更新，请重新载入后再保存。" };
+}
+
+function transactionConflict(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+}
+
+function revisionSummary(revision: {
+  id: string;
+  title: string;
+  description: string;
+  previousUpdatedAt: Date;
+  createdAt: Date;
+}): ManagedPostRevision {
+  return {
+    id: revision.id,
+    title: revision.title,
+    description: revision.description,
+    previousUpdatedAt: revision.previousUpdatedAt.toISOString(),
+    createdAt: revision.createdAt.toISOString(),
+  };
+}
 
 function isAuthor(user: { id?: string; isAuth?: boolean } | null | undefined): user is {
   id: string;
@@ -91,6 +144,7 @@ function toSummary(post: ManagedPostRecord): ManagedPostSummary {
     date: post.metadata?.date || post.createdAt.toISOString().slice(0, 10),
     createdAt: post.createdAt.toISOString(),
     updatedAt: post.updatedAt.toISOString(),
+    status: publicationStatus(post.status),
   };
 }
 
@@ -105,34 +159,6 @@ function matchesDate(value: Date, from?: string, to?: string): boolean {
     if (!Number.isFinite(end) || timestamp > end) return false;
   }
   return true;
-}
-
-function isSupportedCoverUrl(value: string): boolean {
-  if (!value) return true;
-  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
-
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
-
-  const hostname = url.hostname.toLowerCase();
-  const fixedHosts = new Set([
-    "bing.biturl.top",
-    "images.credly.com",
-    "res.weread.qq.com",
-    "cdn.weread.qq.com",
-  ]);
-  if (fixedHosts.has(hostname)) return true;
-  if (hostname !== "image.myqcloud.com" && hostname.endsWith(".image.myqcloud.com")) return true;
-
-  const blobHost = (
-    process.env.BLOG_BLOB_HOST || "wdi971y1e0f2loaa.public.blob.vercel-storage.com"
-  ).toLowerCase();
-  return hostname === blobHost && url.pathname.startsWith("/tt_images/") && !url.search;
 }
 
 export async function listManagedPosts(
@@ -214,19 +240,7 @@ export async function getManagedPost(slug: string): Promise<{
     })) as unknown as ManagedPostRecord | null;
     if (!post) return { ok: false, message: "文章不存在或无权查看。" };
 
-    const content = post.postcontent;
-    let markdown = "";
-    let warnings: string[] = [];
-    if (content?.markdown && (content.format === "markdown" || !content.format)) {
-      markdown = content.markdown;
-    } else if (content?.content !== undefined) {
-      const converted = legacyToMarkdown(content.content);
-      markdown = converted.markdown;
-      warnings = converted.warnings;
-      if (content.format === "tiptap") {
-        warnings = warnings.map(warning => `Tiptap 内容转换：${warning}`);
-      }
-    }
+    const { markdown, warnings } = contentAsMarkdown(post.postcontent);
 
     const provenance = getProvenance(post);
     return {
@@ -251,21 +265,22 @@ export async function updateManagedPost(input: {
   description: string;
   tags: string[];
   cover: string;
-}): Promise<{
-  ok: boolean;
-  conflict?: boolean;
-  message?: string;
-  updatedAt?: string;
-}> {
+}): Promise<ManagedMutationResult> {
   const user = await verifySession();
   if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
 
-  const expectedUpdatedAt = new Date(input.expectedUpdatedAt);
-  if (!input.slug.trim() || !Number.isFinite(expectedUpdatedAt.getTime())) {
+  const expectedUpdatedAt = readVersion(input.expectedUpdatedAt);
+  if (typeof input.slug !== "string" || !input.slug.trim() || !expectedUpdatedAt) {
     return { ok: false, message: "文章版本信息无效，请刷新后重试。" };
   }
-  if (!input.title.trim()) return { ok: false, message: "标题不能为空。" };
-  if (!input.description.trim()) return { ok: false, message: "摘要不能为空。" };
+  if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 200)
+    return { ok: false, message: "标题不能为空且不能超过 200 个字符。" };
+  if (
+    typeof input.description !== "string" ||
+    !input.description.trim() ||
+    input.description.length > 2000
+  )
+    return { ok: false, message: "摘要不能为空且不能超过 2000 个字符。" };
   if (!Array.isArray(input.tags) || !input.tags.every(tag => typeof tag === "string")) {
     return { ok: false, message: "标签格式无效。" };
   }
@@ -274,7 +289,7 @@ export async function updateManagedPost(input: {
   try {
     const post = await prisma.post.findFirst({
       where: { slug: input.slug, userId: user.id },
-      select: { id: true, metadata: true, cover: true },
+      include: { postcontent: true },
     });
     if (!post) return { ok: false, message: "文章不存在或无权修改。" };
 
@@ -288,34 +303,170 @@ export async function updateManagedPost(input: {
 
     const metadata = post.metadata as unknown as Record<string, unknown>;
     const tags = Array.from(new Set(input.tags.map(tag => tag.trim()).filter(Boolean)));
+    if (tags.length > 30 || tags.some(tag => tag.length > 80))
+      return { ok: false, message: "最多 30 个标签，每个标签不能超过 80 个字符。" };
     const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
-    const result = await prisma.post.updateMany({
-      where: {
-        id: post.id,
-        userId: user.id,
-        updatedAt: expectedUpdatedAt,
-      },
-      data: {
-        title: input.title.trim(),
-        description: input.description.trim(),
-        cover,
-        metadata: { ...metadata, tags } as never,
-        updatedAt,
-      },
+    const result = await prisma.$transaction(async tx => {
+      const changed = await tx.post.updateMany({
+        where: { id: post.id, userId: user.id, updatedAt: expectedUpdatedAt },
+        data: {
+          title: input.title.trim(),
+          description: input.description.trim(),
+          cover,
+          metadata: { ...metadata, tags } as never,
+          updatedAt,
+        },
+      });
+      if (changed.count === 1) await savePostRevision(tx, post);
+      return changed;
     });
 
-    if (result.count !== 1) {
-      return {
-        ok: false,
-        conflict: true,
-        message: "文章在你编辑期间已被更新，请重新载入后再保存。",
-      };
-    }
+    if (result.count !== 1) return conflictResult();
 
     revalidateTag("posts", { expire: 0 });
     return { ok: true, updatedAt: updatedAt.toISOString() };
   } catch (error) {
+    if (transactionConflict(error)) return conflictResult();
     console.error("更新文章信息失败:", error);
     return { ok: false, message: "文章保存失败，请稍后重试。" };
+  }
+}
+
+export async function setManagedPostStatus(input: {
+  slug: string;
+  expectedUpdatedAt: string;
+  status: PostStatus;
+}): Promise<ManagedMutationResult> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
+  const expectedUpdatedAt = readVersion(input.expectedUpdatedAt);
+  if (
+    typeof input.slug !== "string" ||
+    !input.slug.trim() ||
+    !expectedUpdatedAt ||
+    !["published", "unpublished"].includes(input.status)
+  ) {
+    return { ok: false, message: "文章状态或版本信息无效。" };
+  }
+
+  try {
+    const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
+    const result = await prisma.post.updateMany({
+      where: { slug: input.slug, userId: user.id, updatedAt: expectedUpdatedAt },
+      data: { status: input.status, updatedAt },
+    });
+    if (result.count !== 1) return conflictResult();
+    revalidateTag("posts", { expire: 0 });
+    return { ok: true, updatedAt: updatedAt.toISOString() };
+  } catch (error) {
+    if (transactionConflict(error)) return conflictResult();
+    console.error("更新文章发布状态失败:", error);
+    return { ok: false, message: "更新发布状态失败，请稍后重试。" };
+  }
+}
+
+export async function listManagedPostRevisions(
+  slug: string,
+): Promise<{ ok: boolean; revisions?: ManagedPostRevision[]; message?: string }> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
+  try {
+    const post = await prisma.post.findFirst({
+      where: { slug, userId: user.id },
+      select: { id: true },
+    });
+    if (!post) return { ok: false, message: "文章不存在或无权查看。" };
+    const revisions = await prisma.postRevision.findMany({
+      where: { postId: post.id },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        previousUpdatedAt: true,
+        createdAt: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    return { ok: true, revisions: revisions.map(revisionSummary) };
+  } catch (error) {
+    console.error("读取文章历史版本失败:", error);
+    return { ok: false, message: "历史版本读取失败，请稍后重试。" };
+  }
+}
+
+export async function getManagedPostRevision(
+  slug: string,
+  revisionId: string,
+): Promise<{ ok: boolean; revision?: ManagedRevisionDetail; message?: string }> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
+  if (typeof revisionId !== "string" || !/^[a-f\d]{24}$/i.test(revisionId))
+    return { ok: false, message: "版本信息无效。" };
+  try {
+    const post = await prisma.post.findFirst({
+      where: { slug, userId: user.id },
+      select: { id: true },
+    });
+    if (!post) return { ok: false, message: "文章不存在或无权查看。" };
+    const revision = await prisma.postRevision.findFirst({
+      where: { id: revisionId, postId: post.id },
+    });
+    if (!revision) return { ok: false, message: "版本不存在。" };
+    const { markdown, warnings } = contentAsMarkdown(revision);
+    return { ok: true, revision: { ...revisionSummary(revision), markdown, warnings } };
+  } catch (error) {
+    console.error("读取文章历史版本失败:", error);
+    return { ok: false, message: "历史版本读取失败，请稍后重试。" };
+  }
+}
+
+export async function restoreManagedPostRevision(input: {
+  slug: string;
+  revisionId: string;
+  expectedUpdatedAt: string;
+}): Promise<ManagedMutationResult> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
+  const expectedUpdatedAt = readVersion(input.expectedUpdatedAt);
+  if (
+    !expectedUpdatedAt ||
+    typeof input.slug !== "string" ||
+    !input.slug.trim() ||
+    typeof input.revisionId !== "string" ||
+    !/^[a-f\d]{24}$/i.test(input.revisionId)
+  ) {
+    return { ok: false, message: "文章版本信息无效，请刷新后重试。" };
+  }
+  try {
+    const post = await prisma.post.findFirst({
+      where: { slug: input.slug, userId: user.id },
+      include: { postcontent: true },
+    });
+    if (!post) return { ok: false, message: "文章不存在或无权修改。" };
+    const revision = await prisma.postRevision.findFirst({
+      where: { id: input.revisionId, postId: post.id },
+    });
+    if (!revision) return { ok: false, message: "版本不存在。" };
+    const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
+    const restored = await prisma.$transaction(async tx => {
+      const result = await tx.post.updateMany({
+        where: { id: post.id, userId: user.id, updatedAt: expectedUpdatedAt },
+        data: { ...revisionPostData(revision), updatedAt },
+      });
+      if (result.count !== 1) return false;
+      await savePostRevision(tx, post);
+      await tx.postContent.update({
+        where: { id: post.contentId },
+        data: revisionContentData(revision),
+      });
+      return true;
+    });
+    if (!restored) return conflictResult();
+    revalidateTag("posts", { expire: 0 });
+    return { ok: true, updatedAt: updatedAt.toISOString() };
+  } catch (error) {
+    if (transactionConflict(error)) return conflictResult();
+    console.error("恢复文章历史版本失败:", error);
+    return { ok: false, message: "恢复版本失败，请稍后重试。" };
   }
 }

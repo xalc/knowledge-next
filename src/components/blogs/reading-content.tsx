@@ -127,7 +127,10 @@ export function getBlogContent(
   postcontent: unknown,
 ): { kind: "markdown"; markdown: string } | { kind: "legacy"; content: unknown } {
   const record = isRecord(postcontent) ? postcontent : {};
-  if (record.format === "markdown" && typeof record.markdown === "string") {
+  if (
+    (record.format === "markdown" || record.format == null) &&
+    typeof record.markdown === "string"
+  ) {
     return { kind: "markdown", markdown: record.markdown };
   }
   if (record.format === "markdown" && typeof record.content === "string") {

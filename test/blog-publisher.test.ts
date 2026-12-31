@@ -374,3 +374,25 @@ describe("blog publisher writes and API client", () => {
     }
   });
 });
+
+describe("Markdown export round trip", () => {
+  it("preserves site-relative and remote images and an explicitly cleared cover", () => {
+    const body = "![site](/images/cover.png)\n\n![remote](https://cdn.example/image.png)\n";
+    const post = readPostFile(createPostDir(`---\ncover: ''\n---\n${body}`));
+    expect(post.payload.cover).toBe("");
+    expect(post.imagesByPath.size).toBe(0);
+    expect(post.render(new Map())).toBe(body);
+    expect(
+      readPostFile(createPostDir("---\ncover: /images/cover.png\n---\nBody")).payload.cover,
+    ).toBe("/images/cover.png");
+  });
+  it("keeps the alt and title of an uploaded photo", () => {
+    const post = readPostFile(
+      createPostDir('---\ntitle: title\n---\n![alt](./assets/image.png "title")'),
+    );
+    const image = [...post.imagesByPath.keys()][0];
+    expect(post.render(new Map([[image, "https://blob.example/a.png"]]))).toContain(
+      '![alt](https://blob.example/a.png "title")',
+    );
+  });
+});

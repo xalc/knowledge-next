@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockVerifySession = vi.hoisted(() => vi.fn());
 const mockPrisma = vi.hoisted(() => ({
+  $transaction: vi.fn(async fn => fn(mockPrisma)),
+  postRevision: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
+  postContent: { update: vi.fn() },
   post: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -18,7 +21,14 @@ vi.mock("@/lib/dal", () => ({ verifySession: mockVerifySession }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("next/cache", () => ({ revalidateTag: mockRevalidateTag }));
 
-import { getManagedPost, listManagedPosts, updateManagedPost } from "@/app/dashboard/actions";
+import {
+  getManagedPost,
+  listManagedPosts,
+  updateManagedPost,
+  setManagedPostStatus,
+  restoreManagedPostRevision,
+  listManagedPostRevisions,
+} from "@/app/dashboard/actions";
 import { buildMarkdownExport } from "@/components/dashboard/markdown-export";
 import { collectLegacyDraft } from "@/components/dashboard/legacy-draft";
 
@@ -119,6 +129,7 @@ describe("dashboard article management", () => {
       date: "2026-12-01",
       createdAt: "2026-12-01T00:00:00.000Z",
       updatedAt: "2026-12-02T00:00:00.000Z",
+      status: "published",
       markdown: "Old paragraph",
       warnings: ["无法转换的旧节点已省略"],
       provenance: { source: "archive", agent: "migration", model: "legacy" },
@@ -180,6 +191,7 @@ describe("dashboard article management", () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
+      postcontent: { format: "markdown", markdown: "Old", content: null },
       metadata: { author: "A", tags: ["old"] },
     });
     mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
@@ -234,6 +246,7 @@ describe("dashboard article management", () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
+      postcontent: { format: "markdown", markdown: "Old", content: null },
       metadata: { tags: [] },
       cover: "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/old.png",
     });
@@ -256,6 +269,7 @@ describe("dashboard article management", () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
+      postcontent: { format: "markdown", markdown: "Old", content: null },
       metadata: { tags: [] },
       cover: "https://old.example.net/legacy.png",
     });
@@ -289,5 +303,87 @@ describe("dashboard article management", () => {
 
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("无权") });
     expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("publication and recovery", () => {
+  const version = "2026-12-30T12:00:00.000Z";
+  const revisionId = "507f1f77bcf86cd799439011";
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
+  });
+
+  it("sets publication status only on an owned post with the expected version", async () => {
+    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    expect(
+      (
+        await setManagedPostStatus({
+          slug: "one",
+          status: "unpublished",
+          expectedUpdatedAt: version,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(mockPrisma.post.updateMany).toHaveBeenCalledWith({
+      where: { slug: "one", userId: "author-1", updatedAt: new Date(version) },
+      data: { status: "unpublished", updatedAt: expect.any(Date) },
+    });
+    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
+  });
+
+  it("restores raw legacy body and metadata and snapshots the replaced version", async () => {
+    const current = {
+      id: "post-1",
+      contentId: "body-1",
+      title: "Current",
+      description: "Current",
+      cover: "",
+      metadata: { tags: [] },
+      provenance: null,
+      updatedAt: new Date(version),
+      status: "unpublished",
+      postcontent: { format: "markdown", markdown: "Current body", content: null },
+    };
+    const legacy = {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "old" }] }],
+    };
+    mockPrisma.post.findFirst.mockResolvedValue(current);
+    mockPrisma.postRevision.findFirst.mockResolvedValue({
+      title: "Old",
+      description: "Old summary",
+      cover: "",
+      metadata: { tags: ["old"] },
+      provenance: null,
+      format: "tiptap",
+      markdown: null,
+      content: legacy,
+    });
+    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    const result = await restoreManagedPostRevision({
+      slug: "one",
+      revisionId,
+      expectedUpdatedAt: version,
+    });
+    expect(result.ok).toBe(true);
+    expect(mockPrisma.postRevision.findFirst).toHaveBeenCalledWith({
+      where: { id: revisionId, postId: "post-1" },
+    });
+    expect(mockPrisma.postRevision.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ title: "Current", markdown: "Current body" }),
+    });
+    expect(mockPrisma.postContent.update).toHaveBeenCalledWith({
+      where: { id: "body-1" },
+      data: { format: "tiptap", markdown: null, content: legacy },
+    });
+    expect(mockPrisma.post.updateMany.mock.calls[0][0].data).not.toHaveProperty("status");
+    expect(mockPrisma.post.updateMany.mock.calls[0][0].data).not.toHaveProperty("slug");
+  });
+
+  it("does not read revisions of another author's article", async () => {
+    mockPrisma.post.findFirst.mockResolvedValue(null);
+    expect((await listManagedPostRevisions("other")).ok).toBe(false);
+    expect(mockPrisma.postRevision.findMany).not.toHaveBeenCalled();
   });
 });

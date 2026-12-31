@@ -30,6 +30,11 @@ enum PostContentFormat {
   tiptap
 }
 
+enum PostStatus {
+  published
+  unpublished
+}
+
 model User {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   email     String   @unique
@@ -57,6 +62,7 @@ model Post {
   metadata    PostMetadata
   provenance  PostProvenance?
   slug        String       @unique
+  status      PostStatus?
   stats       PostStats
   title       String
   updatedAt   DateTime     @db.Date
@@ -64,6 +70,25 @@ model Post {
   user        User         @relation(fields: [userId], references: [id])
   contentId   String       @unique @db.ObjectId
   postcontent PostContent  @relation(fields: [contentId], references: [id])
+}
+
+// Each successful edit saves the previous revision. The public slug and current
+// publication status are managed independently and are not rolled back.
+model PostRevision {
+  id                String             @id @default(auto()) @map("_id") @db.ObjectId
+  postId            String             @db.ObjectId
+  previousUpdatedAt DateTime
+  createdAt         DateTime           @default(now())
+  title             String
+  description       String
+  cover             String?
+  metadata          PostMetadata
+  provenance        PostProvenance?
+  format            PostContentFormat?
+  markdown          String?
+  content           Json?
+
+  @@index([postId, createdAt])
 }
 
 model WRMeta {
@@ -130,5 +155,6 @@ model BlogUpload {
   id        String   @id @map("_id")
   urls      String[]
   cleaning  Boolean  @default(false)
+  pending   Int?     @default(0)
   updatedAt DateTime @updatedAt
 }

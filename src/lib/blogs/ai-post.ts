@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
-import { Prisma, type Post, type PostContent } from "@prisma/client";
+import { Prisma, type Post } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   aiPostRateLimitRetryAfter,
   hasValidAiPostToken,
   isAiPostConfigured,
 } from "@/lib/ai-post-auth";
-import { legacyToMarkdown } from "@/lib/blogs/legacy-markdown";
-import { validBatch, commitUploads, discardUploads, blobHost } from "./uploads";
+import { contentAsMarkdown } from "./content-markdown";
+import { isSiteImagePath, isSupportedCoverUrl } from "./cover";
+import { publicationStatus } from "./publication";
+import { savePostRevision } from "./revisions";
+import { validBatch, commitUploads, discardUploads } from "./uploads";
 import { marked } from "marked";
 
 export const AI_POST_MAX_BODY_BYTES = 1024 * 1024;
@@ -39,6 +42,7 @@ type PostListRow = Pick<
   | "stats"
   | "createdAt"
   | "updatedAt"
+  | "status"
 >;
 
 function fail(status: number, message: string, data?: Record<string, unknown>): NextResponse {
@@ -114,8 +118,12 @@ function validateMarkdown(content: string): NextResponse | null {
     let problem = "";
     marked.walkTokens(tokens, token => {
       if (token.type === "html") problem = "不支持原始 HTML";
-      if (token.type === "image" && !/^https?:\/\//i.test(token.href)) {
-        problem = "请先上传图片并使用完整的 HTTP 或 HTTPS 地址";
+      if (
+        token.type === "image" &&
+        !isSiteImagePath(token.href) &&
+        !/^https?:\/\//i.test(token.href)
+      ) {
+        problem = "请先上传图片并使用 HTTP、HTTPS 或本站图片地址";
       }
       if (token.type === "link") {
         const href = token.href.replace(/[\p{Cc}\s]/gu, "");
@@ -154,20 +162,8 @@ function safeLog(label: string, error: unknown) {
 
 function validateCover(value: unknown, allowDryRunPlaceholder = false): string | NextResponse {
   if (typeof value !== "string") return fail(400, "cover 必须是字符串");
-  if (!value) return value;
-  const url = URL.canParse(value) ? new URL(value) : null;
-  const host = blobHost();
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    ((!allowDryRunPlaceholder || url.host !== "example.invalid") &&
-      (url.host !== host || !url.pathname.startsWith("/tt_images/"))) ||
-    url.search ||
-    url.username ||
-    url.password
-  ) {
-    return fail(400, "请使用本站 Blob 的 tt_images 封面链接，或通过 MCP 上传本地封面");
-  }
+  if (!isSupportedCoverUrl(value, allowDryRunPlaceholder))
+    return fail(400, "请使用本站支持的 HTTPS 图片地址、站内图片路径，或通过 MCP 上传本地封面");
   return value;
 }
 
@@ -195,26 +191,6 @@ function readProvenance(
   return result;
 }
 
-function contentAsMarkdown(postcontent: PostContent): {
-  markdown: string;
-  format: "markdown" | "tiptap";
-  warnings: string[];
-} {
-  if (postcontent.format === "markdown") {
-    if (typeof postcontent.markdown === "string") {
-      return { markdown: postcontent.markdown, format: "markdown", warnings: [] };
-    }
-    return {
-      markdown: "",
-      format: "markdown",
-      warnings: ["Markdown 正文缺失或格式错误"],
-    };
-  }
-
-  const converted = legacyToMarkdown(postcontent.content);
-  return { ...converted, format: "tiptap", warnings: converted.warnings };
-}
-
 function postTags(post: Pick<Post, "metadata">): string[] {
   const tags = post.metadata?.tags;
   return Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === "string") : [];
@@ -226,6 +202,7 @@ function publicPostListItem(post: PostListRow) {
     id: post.id,
     title: post.title,
     slug: post.slug,
+    status: publicationStatus(post.status),
     description: post.description,
     cover: post.cover,
     metadata: {
@@ -302,6 +279,7 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
           userId: owner.id,
           contentId: postContent.id,
           slug,
+          status: "published",
           title,
           description,
           cover,
@@ -342,6 +320,8 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
     );
   } catch (error) {
     if (isUniqueConstraintError(error)) return fail(409, "slug 已存在，请使用其他 slug");
+    if (isTransactionConflictError(error))
+      return fail(409, "并发发布冲突，请重新检查 slug 和图片批次");
     safeLog("AI Post 创建失败:", error);
     return fail(500, "发布失败，请稍后重试");
   }
@@ -389,9 +369,8 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
   }
   let cover: string | undefined;
   if (payload.cover !== undefined) {
-    const value = validateCover(payload.cover, payload.dryRun === true);
-    if (value instanceof NextResponse) return value;
-    cover = value;
+    if (typeof payload.cover !== "string") return fail(400, "cover 必须是字符串");
+    cover = payload.cover;
   }
   let tags: string[] | undefined;
   if (payload.tags !== undefined) {
@@ -427,6 +406,10 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
       return fail(409, "文章已被其他请求更新，请重新读取后再修改", {
         updatedAt: post.updatedAt.toISOString(),
       });
+    }
+    if (cover !== undefined && cover !== (post.cover ?? "")) {
+      const value = validateCover(cover, payload.dryRun === true);
+      if (value instanceof NextResponse) return value;
     }
 
     const currentSlug = post.slug;
@@ -484,6 +467,7 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
         data: updateData,
       });
       if (compareAndSwap.count !== 1) return false;
+      await savePostRevision(tx, post);
       if (newSlug && newSlug !== currentSlug) {
         await tx.postSlug.upsert({
           where: { slug: currentSlug },
@@ -674,6 +658,7 @@ export async function handleAiPostListRequest(request: Request): Promise<NextRes
           stats: true,
           createdAt: true,
           updatedAt: true,
+          status: true,
         },
         orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,
@@ -711,6 +696,7 @@ export async function handleAiPostDetailRequest(
         id: post.id,
         title: post.title,
         slug: post.slug,
+        status: publicationStatus(post.status),
         description: post.description,
         tags: postTags(post),
         cover: post.cover,

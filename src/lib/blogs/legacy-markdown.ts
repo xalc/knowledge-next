@@ -13,11 +13,18 @@ function warn(collector: WarningCollector, message: string) {
 }
 
 function escapeText(value: string): string {
-  return value.replace(/([\\`*_{}[\]()#+\-.!|>~])/g, "\\$1");
+  return value.replace(/([\\`*_{}[\]()#+\-.!|<>&~])/g, "\\$1");
 }
 
-function escapeTableCell(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+function escapeTableCell(value: string, collector: WarningCollector): string {
+  if (/\r?\n/.test(value)) warn(collector, "旧表格中的多行内容无法由 GFM Markdown 无损表示");
+  // Inline text already escapes pipes. Only escape a pipe that is not escaped.
+  return value
+    .replace(
+      /(\\*)\|/g,
+      (_, slashes: string) => `${slashes}${slashes.length % 2 === 0 ? "\\" : ""}|`,
+    )
+    .replace(/\r?\n/g, " ");
 }
 
 function childrenOf(node: JsonObject): JsonObject[] {
@@ -35,6 +42,38 @@ function warnOnUnsupportedAlignment(node: JsonObject, collector: WarningCollecto
   }
 }
 
+function codeSpan(text: string, collector: WarningCollector): string {
+  if (/[\r\n]/.test(text)) warn(collector, "行内代码的换行无法由 Markdown 无损表示");
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length));
+  const fence = "`".repeat(Math.max(1, longestRun + 1));
+  const pad =
+    /^`|`$/.test(text) || (text.startsWith(" ") && text.endsWith(" ") && /[^ ]/.test(text))
+      ? " "
+      : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+function wrapMark(text: string, marker: string) {
+  return text.replace(
+    /^(\s*)(\S[\s\S]*?)(\s*)$/,
+    (_, leading, body, trailing) => `${leading}${marker}${body}${marker}${trailing}`,
+  );
+}
+
+function destination(value: string, collector: WarningCollector) {
+  if (/[<>\r\n]/.test(value)) warn(collector, "正文中的图片或链接 URL 包含需要转换的字符");
+  const escaped = value
+    .replace(/[<>\r\n]/g, char => encodeURIComponent(char))
+    .replace(/[\\&]/g, "\\$&");
+  return `<${escaped}>`;
+}
+
+function imageOrLinkTitle(value: unknown, collector: WarningCollector) {
+  if (typeof value !== "string" || !value) return "";
+  if (/[\r\n]/.test(value)) warn(collector, "正文中的图片或链接标题包含换行");
+  return ` "${value.replace(/[\r\n]/g, " ").replace(/[\\"]/g, "\\$&")}"`;
+}
+
 function inline(node: JsonObject, collector: WarningCollector): string {
   if (node.type === "hardBreak") return "  \n";
   if (node.type !== "text") {
@@ -47,22 +86,21 @@ function inline(node: JsonObject, collector: WarningCollector): string {
   const marks = marksOf(node);
   const text = typeof node.text === "string" ? node.text : "";
   let result = marks.some(mark => mark.type === "code")
-    ? text.replace(/`/g, "\\`")
+    ? codeSpan(text, collector)
     : escapeText(text);
   for (const mark of marks) {
     const attrs = isObject(mark.attrs) ? mark.attrs : {};
     switch (mark.type) {
       case "bold":
-        result = `**${result}**`;
+        result = wrapMark(result, "**");
         break;
       case "italic":
-        result = `*${result}*`;
+        result = wrapMark(result, "*");
         break;
       case "strike":
-        result = `~~${result}~~`;
+        result = wrapMark(result, "~~");
         break;
       case "code":
-        result = `\`${result.replace(/`/g, "\\`")}\``;
         break;
       case "link": {
         const href = typeof attrs.href === "string" ? attrs.href : "";
@@ -70,15 +108,11 @@ function inline(node: JsonObject, collector: WarningCollector): string {
           warn(collector, "正文链接缺少 URL，已保留链接文字");
           break;
         }
-        if (!/^(?:https?:|mailto:|\/|#)/i.test(href)) {
+        if (!/^(?:https?:|mailto:|tel:|\/(?!\/)|\.\.?\/|#)/i.test(href)) {
           warn(collector, "正文链接使用了不支持的协议，已保留链接文字");
           break;
         }
-        result = `[${result}](<${href.replace(/[>\n\r]/g, "")}>`;
-        if (typeof attrs.title === "string" && attrs.title) {
-          result += ` "${attrs.title.replace(/["\n\r]/g, "")}"`;
-        }
-        result += ")";
+        result = `[${result}](${destination(href, collector)}${imageOrLinkTitle(attrs.title, collector)})`;
         break;
       }
       default:
@@ -89,7 +123,7 @@ function inline(node: JsonObject, collector: WarningCollector): string {
   return result;
 }
 
-function renderBlocks(nodes: JsonObject[], collector: WarningCollector, depth = 0): string[] {
+function renderBlocks(nodes: JsonObject[], collector: WarningCollector): string[] {
   const result: string[] = [];
 
   for (const node of nodes) {
@@ -119,25 +153,26 @@ function renderBlocks(nodes: JsonObject[], collector: WarningCollector, depth = 
           const isTask = node.type === "taskList" || item.type === "taskItem";
           const itemAttrs = isObject(item.attrs) ? item.attrs : {};
           const marker = isTask
-            ? `[${itemAttrs.checked === true ? "x" : " "}] `
+            ? `- [${itemAttrs.checked === true ? "x" : " "}] `
             : ordered
               ? `${index++}. `
               : "- ";
-          const rendered = renderBlocks(itemChildren, collector, depth + 1);
-          const first = rendered.shift() ?? "";
-          const indent = "  ".repeat(depth);
-          const continuation = rendered.map(line => `${indent}  ${line}`).join("\n");
-          return `${indent}${marker}${first}${continuation ? `\n${continuation}` : ""}`;
+          const [first = "", ...rest] = renderBlocks(itemChildren, collector)
+            .join("\n\n")
+            .split("\n");
+          const indentation = " ".repeat(isTask ? 2 : marker.length);
+          const continuation = rest.map(line => (line ? `${indentation}${line}` : "")).join("\n");
+          return `${marker}${first}${rest.length ? `\n${continuation}` : ""}`;
         });
         result.push(items.join("\n"));
         break;
       }
       case "listItem":
       case "taskItem":
-        result.push(...renderBlocks(children, collector, depth));
+        result.push(...renderBlocks(children, collector));
         break;
       case "blockquote": {
-        const quoted = renderBlocks(children, collector, depth)
+        const quoted = renderBlocks(children, collector)
           .join("\n\n")
           .split("\n")
           .map(line => (line ? `> ${line}` : ">"))
@@ -168,20 +203,26 @@ function renderBlocks(nodes: JsonObject[], collector: WarningCollector, depth = 
           break;
         }
         if (
-          (typeof attrs.width === "string" && attrs.width !== "100%") ||
+          (attrs.width != null && attrs.width !== "100%") ||
           (typeof attrs.align === "string" && attrs.align !== "center")
         ) {
           warn(collector, "旧正文中的图片尺寸或对齐方式无法由 Markdown 无损表示");
         }
-        const alt = typeof attrs.alt === "string" ? attrs.alt.replace(/[\]\n\r]/g, "") : "";
-        result.push(`![${alt}](<${src.replace(/[>\n\r]/g, "")}>)`);
+        const alt = typeof attrs.alt === "string" ? attrs.alt : "";
+        if (/[\r\n]/.test(alt)) warn(collector, "正文图片的替代文字包含换行");
+        result.push(
+          `![${escapeText(alt.replace(/[\r\n]/g, " "))}](${destination(src, collector)}${imageOrLinkTitle(attrs.title, collector)})`,
+        );
         break;
       }
       case "table": {
         const rows = children.map(row => childrenOf(row));
         if (rows.length === 0) break;
-        const renderCell = (cell: JsonObject) =>
-          escapeTableCell(renderBlocks(childrenOf(cell), collector).join(" "));
+        const renderCell = (cell: JsonObject) => {
+          const blocks = renderBlocks(childrenOf(cell), collector);
+          if (blocks.length > 1) warn(collector, "旧表格中的多段内容无法由 GFM Markdown 无损表示");
+          return escapeTableCell(blocks.join(" "), collector);
+        };
         const headerNodes = rows[0];
         const header = headerNodes.map(renderCell);
         const width = Math.max(header.length, ...rows.slice(1).map(row => row.length));
@@ -230,14 +271,14 @@ function renderBlocks(nodes: JsonObject[], collector: WarningCollector, depth = 
       case "detailsContent":
       case "detailsSummary":
         warn(collector, "正文折叠块已展开为普通 Markdown 内容");
-        result.push(...renderBlocks(children, collector, depth));
+        result.push(...renderBlocks(children, collector));
         break;
       case "doc":
-        result.push(...renderBlocks(children, collector, depth));
+        result.push(...renderBlocks(children, collector));
         break;
       default:
         warn(collector, `正文包含无法无损转换的节点：${String(node.type ?? "未知")}`);
-        if (children.length) result.push(...renderBlocks(children, collector, depth));
+        if (children.length) result.push(...renderBlocks(children, collector));
         break;
     }
   }
@@ -247,6 +288,13 @@ function renderBlocks(nodes: JsonObject[], collector: WarningCollector, depth = 
 
 export function legacyToMarkdown(content: unknown): { markdown: string; warnings: string[] } {
   const collector: WarningCollector = { values: [], seen: new Set() };
+  if (typeof content === "string") {
+    try {
+      content = JSON.parse(content);
+    } catch {
+      content = null;
+    }
+  }
   if (!isObject(content) || content.type !== "doc") {
     return {
       markdown: "",

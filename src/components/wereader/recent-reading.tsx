@@ -6,7 +6,7 @@ import { BookCover, BookProgress } from "./book";
 import { SectionHeading } from "../about/section-heading";
 
 export default async function RecentReadingBooks() {
-  const books = (await getRecentBooks()).slice(0, 3).map(toShelfBook);
+  const books = (await getRecentBooks()).slice(0, 3).map(book => toShelfBook(book));
   return (
     <section>
       <SectionHeading icon={BookOpen} title="最近在读" href="/reading" label="我的书架" />

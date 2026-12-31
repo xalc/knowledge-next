@@ -22,6 +22,7 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn(),
   },
+  postRevision: { create: vi.fn() },
   postSlug: { findUnique: vi.fn(), create: vi.fn(), upsert: vi.fn() },
   blogUpload: {
     findFirst: vi.fn(),
@@ -150,6 +151,7 @@ describe("POST /api/ai-posts", () => {
     });
     mockPrisma.post.update.mockResolvedValue({ id: "post-1" });
     mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.blogUpload.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
@@ -223,7 +225,7 @@ describe("POST /api/ai-posts", () => {
       expect(mockPrisma.post.create.mock.calls[0][0].data.cover).toBe(url);
       const stored = mockPrisma.postContent.create.mock.calls[0][0].data;
       expect(stored).toMatchObject({ format: "markdown" });
-      expect(stored.markdown).toContain(`![示例](${url})`);
+      expect(stored.markdown).toContain(`![示例](${url} "标题")`);
       writeFileSync(
         file,
         `---\nmode: update\nslug: hello-world\nexpectedUpdatedAt: "${EXPECTED_UPDATED_AT}"\ndescription: 新摘要\n---\n`,
@@ -877,7 +879,7 @@ describe("POST /api/ai-posts", () => {
     const res = await postAiPost(makeAiPostRequest(validCreatePayload({ uploadBatch: BATCH })));
     expect(res.ok).toBe(true);
     expect(mockPrisma.blogUpload.deleteMany).toHaveBeenCalledWith({
-      where: { id: BATCH, cleaning: false },
+      where: expect.objectContaining({ id: BATCH, cleaning: false }),
     });
     mockPrisma.blogUpload.updateMany.mockResolvedValueOnce({ count: 0 });
     expect(
@@ -942,7 +944,7 @@ describe("POST /api/ai-posts", () => {
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
-        content: "![local](/tmp/image.png)",
+        content: "![local](./tmp/image.png)",
       }),
     );
     const body = await res.json();
@@ -1046,4 +1048,65 @@ describe("POST /api/ai-upload", () => {
     expect(body).toMatchObject({ ok: false, code: 500 });
     expect(body.message).not.toContain("blob down");
   });
+});
+
+it("defers cleanup while a Blob upload is pending and deletes the finished upload", async () => {
+  process.env.AI_POST_TOKEN = TOKEN;
+  process.env.AI_POST_USER_EMAIL = OWNER_EMAIL;
+  const objects = new Set<string>();
+  let pending: { cleaning: boolean; pending: number; urls: string[] } | null = null;
+  mockPrisma.blogUpload.findFirst.mockResolvedValue(null);
+  mockPrisma.blogUpload.upsert.mockImplementation(async ({ create }) => {
+    pending = { cleaning: false, pending: 1, urls: create.urls };
+    return pending;
+  });
+  mockPrisma.blogUpload.updateMany.mockImplementation(async ({ where, data }) => {
+    if (!pending || (where.cleaning === false && pending.cleaning)) return { count: 0 };
+    if (data.cleaning) pending.cleaning = true;
+    if (data.pending?.decrement) pending.pending--;
+    return { count: 1 };
+  });
+  mockPrisma.blogUpload.findUnique.mockImplementation(async () => pending);
+  mockPrisma.blogUpload.deleteMany.mockImplementation(async () => {
+    pending = null;
+    return { count: 1 };
+  });
+  mockDel.mockImplementation(async (urls: string[]) => urls.forEach(url => objects.delete(url)));
+  let begin = () => {};
+  let finish = () => {};
+  const begun = new Promise<void>(resolve => {
+    begin = resolve;
+  });
+  const finished = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  mockPut.mockImplementation(async (pathname: string) => {
+    const url = "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/" + pathname;
+    begin();
+    await finished;
+    objects.add(url);
+    return { url, pathname };
+  });
+  try {
+    const upload = postAiUpload(
+      makeAiUploadRequest(Buffer.from("89504e470d0a1a0a", "hex"), {
+        headers: { "x-upload-batch": BATCH },
+      }),
+    );
+    await begun;
+    const cancellation = await discardBatch(
+      makeAiReadRequest("http://localhost/api/ai-upload", { headers: { "x-upload-batch": BATCH } }),
+    );
+    expect(cancellation.ok).toBe(true);
+    expect(pending).toMatchObject({ cleaning: true, pending: 1 });
+    expect(mockDel).not.toHaveBeenCalled();
+    finish();
+    expect((await upload).status).toBe(409);
+    expect(objects.size).toBe(0);
+    expect(pending).toBeNull();
+  } finally {
+    finish();
+    delete process.env.AI_POST_TOKEN;
+    delete process.env.AI_POST_USER_EMAIL;
+  }
 });

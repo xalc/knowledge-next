@@ -4,7 +4,7 @@ Blog Publisher 是面向 Knowledge Next AI Post 接口的独立 Node.js CLI 和 
 
 ## 快速开始
 
-1. 在站点运行环境配置服务端变量，确保 `/api/ai-posts` 和 `/api/ai-upload` 可用。
+1. 在站点运行环境配置服务端变量，确保 `/api/ai-posts` 和 `/api/ai-upload` 可用。上线前先备份，并在测试环境验证 Prisma schema 新增的 `PostRevision` collection 索引；旧文章无需回填 `status`。
 2. 在终端或 MCP 宿主的环境密钥设置中配置 `AI_POST_URL` 与 `AI_POST_TOKEN`。不要把令牌写入仓库、Markdown、Skill、命令参数或 MCP 配置文件。
 3. 在文章目录准备 `post.md` 和 `assets/`，按下方 frontmatter 模板填写字段。
 4. 先运行 `blog publish ./post.md --dry-run` 或 MCP `publish_post` 且 `dryRun: true`。预检会把正文发给本站校验，但不会上传图片或写入文章。
@@ -58,7 +58,7 @@ blog update ./posts/revised.md --expected-updated-at "2026-12-30T10:20:30.000Z"
 blog update ./posts/revised.md --expected-updated-at "2026-12-30T10:20:30.000Z" --allow-lossy
 ```
 
-`list` 返回 `{ posts, total, page, limit }`。`get` 返回 Markdown 正文、`updatedAt`、provenance 和转换 warnings。更新时必须使用从 `blog get` 或调用方提供的原始 ISO `updatedAt`；可写在 YAML 的 `expectedUpdatedAt` 字段或传入 `--expected-updated-at`。工具不会自动读取新版本时间或在冲突后重试。
+`list` 返回 `{ posts, total, page, limit }`，每条摘要含 `status`。`get` 返回 Markdown 正文、`updatedAt`、`status`、provenance 和转换 warnings。更新时必须使用从 `blog get` 或调用方提供的原始 ISO `updatedAt`；可写在 YAML 的 `expectedUpdatedAt` 字段或传入 `--expected-updated-at`。工具不会自动读取新版本时间或在冲突后重试。
 
 `--allow-lossy` 只用于旧正文转换返回 warnings 的更新。先展示并阅读警告，取得用户明确接受转换损失的确认后，再由用户或操作者手动加上此参数重新发起更新。程序不会自动追加参数或重试。
 
@@ -88,8 +88,8 @@ OpenCode 配置使用 `type: "local"`、`command: ["node", "/absolute/path/to/kn
 
 | 工具           | 参数                                                        | 用途                                           |
 | -------------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| `list_posts`   | `q`、`tag`、`page`、`limit`                                 | 列文章，可按关键词或标签筛选                   |
-| `get_post`     | `slug`                                                      | 读取正文、版本时间、provenance 和转换 warnings |
+| `list_posts`   | `q`、`tag`、`page`、`limit`                                 | 列文章（含 `status`），可按关键词或标签筛选            |
+| `get_post`     | `slug`                                                      | 读取正文、版本时间、`status`、provenance 和转换 warnings |
 | `publish_post` | `file`、`dryRun`、`expectedUpdatedAt`、`allowLossy`         | 新建文章；兼容 YAML `mode: update`             |
 | `update_post`  | `file`、`slug`、`expectedUpdatedAt`、`allowLossy`、`dryRun` | 更新文章                                       |
 
@@ -125,7 +125,7 @@ model: optional-model-name
 
 新建文章必填 `title`、`slug`、`description` 和至少一个 `tags`。`cover`、`source`、`agent`、`model` 可选；后三者记录为文章 provenance。标签支持 YAML 数组或逗号分隔字符串，空白项与重复项会被移除。
 
-封面可以是文章目录内的本地图片，或本站 Blob 的 HTTPS `tt_images` 链接。正文本地图片可用 `![说明](./assets/demo.png)`；路径含空格时用 `![说明](<./assets/my image.png>)`。代码块内的图片语法保持原文，不会上传。
+封面可以是文章目录内的本地图片、本站 Blob 的 HTTPS `tt_images` 链接，或 Dashboard 允许的 HTTPS 主机；旧封面原样保留，省略 `cover` 不改动，`cover: ''` 明确清除封面。正文配图可用本地相对路径、远程 HTTPS URL 或本站 `/` 路径（如 `/images/demo.png`）；本地图片可用 `![说明](./assets/demo.png)`，路径含空格时用 `![说明](<./assets/my image.png>)`。代码块内的图片语法保持原文，不会上传。
 
 `mode` 可为 `create`（默认）或 `update`。更新时可用 `newSlug` 修改别名。历史地址永久跳转至最新文章，旧 slug 保留且不能再分配。slug 只允许小写英文字母、数字和单个连字符，保留值 `new` 不可用。正文支持 GFM 表格、代码块和任务列表。本地配图请独占一段。原始 HTML 会被拒绝。
 
@@ -150,6 +150,12 @@ tags:
 
 草稿没有版本历史和撤回功能。正式更新前核对 slug、expectedUpdatedAt、正文与图片。
 
+## 发布状态、下架与版本历史
+
+- 状态为 `published` 或 `unpublished`；旧记录无 `status` 等同 `published`。AI 发布立即公开，正文或元数据更新不改变发布状态。
+- 下架与重新发布由 Dashboard 作者管理，状态更新同样需要精确的 `expectedUpdatedAt`。下架后公开列表、详情、历史 slug 跳转和站点地图均隐藏该文；`get` / `list` 接口返回 `status` 供调用方辨别。
+- Dashboard 作者可查看历次版本并恢复正文和元数据。每次成功的正文或信息更新、以及恢复操作，都在同一事务中保存上一版本快照；canonical slug 与发布状态独立管理，恢复不会回滚它们。
+
 旧式 `publish_post` 更新模板也可写成：
 
 ```markdown
@@ -170,9 +176,10 @@ newSlug: renamed-post
 - 本地图片必须位于 Markdown 文件所在目录或子目录。正文图片独占一段；远程图片 URL 保持不变。
 - 不同相对路径解析到同一文件时只上传一次。
 - 每次实际写入前都会先请求 API dry-run 校验。显式 dry-run 不上传图片、不写文章。
-- CLI 和 MCP 为每次发布生成独立批次。上传中断或文章写入失败时，客户端请求清理该批次的公开图片。文章提交和批次移除在同一个数据库事务中完成，发布成功后即使响应丢失也不会误删图片。
+- CLI 和 MCP 为每次发布生成独立批次。批次首次上传时登记 `pending` 计数，所有图片的 `put()` 完成并扣减计数后才能提交文章或执行回收；取消时先标记 `cleaning`，仍有上传在途时延后清理。
+- 上传中断或文章写入失败时，客户端请求清理该批次的公开图片。文章提交和批次移除在同一个数据库事务中完成，发布成功后即使响应丢失也不会误删图片。
 - 直接调用 HTTP 时，用同一个 UUID 设置每张图的 `X-Upload-Batch` 请求头和文章的 `uploadBatch` 字段。中止时带原请求头及令牌调用 `DELETE /api/ai-upload`。不带批次的独立上传不参与回收。
-- 如果客户端崩溃或清理失败，后续带批次的上传会尝试回收一批超过 24 小时的未提交图片。回收前图片仍可公开访问。
+- 如果客户端崩溃或清理失败，后续带批次的上传会触发回收超过 24 小时未提交的批次图片。回收前图片仍可公开访问。
 
 ## 从对话准备文章与发布前审核
 
@@ -182,7 +189,7 @@ newSlug: renamed-post
 
 ## 直接调用 HTTP API
 
-所有请求都需要 Bearer 令牌。用 `GET /api/ai-posts` 查询作者的文章摘要，用 `GET /api/ai-posts/:slug` 查询正文。
+所有请求都需要 Bearer 令牌。用 `GET /api/ai-posts` 查询作者的文章摘要（含 `status`），用 `GET /api/ai-posts/:slug` 查询正文和 `status`。
 
 创建文章使用 `POST /api/ai-posts`，更新使用 `PATCH /api/ai-posts/:slug`。更新 JSON 必须带 `expectedUpdatedAt`；dry-run 传 `dryRun: true`。含旧正文转换 warnings 的更新还必须经用户确认后传 `allowLossy: true`。
 

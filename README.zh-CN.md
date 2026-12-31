@@ -6,7 +6,7 @@
 
 ## 功能
 
-- 博客：Tiptap 编辑器，文章列表与详情页
+- 通过 MCP 或 CLI 发布 Markdown 图文，兼容旧 Tiptap 文章，在 `/dashboard/posts` 管理文章信息和导出正文
 - 文档/笔记：Markdown/MDX 渲染
 - 微信读书：书架同步与阅读统计（年度热力图 + KPI 卡片）
 - Dashboard 工具页（需登录）
@@ -24,7 +24,7 @@
 
 - Node.js 22+
 - pnpm
-- MongoDB（本地或托管）
+- MongoDB（发布需要支持事务的副本集）
 
 ### 环境变量
 
@@ -39,6 +39,12 @@
 - `DASHSCOPE_API_KEY`：`/api/greeting`（Qwen）接口需要
 - `WEREAD_API_KEY`：WeRead skill gateway 同步脚本需要
 - `WEREAD_DASHBOARD_SYNC_ENABLED`：Dashboard 触发微信读书写库的开关，默认关闭，仅 `true`、`1`、`yes` 或 `on` 时启用
+- `AI_POST_TOKEN`：AI Post 发布接口与本地 MCP server 使用的 Bearer 令牌
+- `AI_POST_USER_EMAIL`：AI Post 发布文章归属的现有用户邮箱
+
+AI Post 用法与 MCP 配置见 [docs/ai-post.md](./docs/ai-post.md)。
+
+独立 Blog Publisher 包位于 [`packages/blog-publisher`](./packages/blog-publisher/README.md)，提供 `blog` CLI 与 `blog-publisher-mcp` stdio server；已有 MCP 配置仍可使用 `scripts/mcp-ai-post.mjs`。
 
 ### 安装与运行
 

@@ -7,7 +7,7 @@ export default function Page() {
   return (
     <>
       <h1 className="page-title">登录</h1>
-      <p className="mb-8 mt-3 text-sm text-muted-foreground">登录后可以撰写博客和管理阅读数据。</p>
+      <p className="mb-8 mt-3 text-sm text-muted-foreground">登录后可以管理博客和阅读数据。</p>
       <SignInForm />
       <div className="mt-6 text-center text-sm text-muted-foreground">
         <Link href="/blogs" className="inline-block py-2 hover:text-foreground">

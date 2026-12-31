@@ -19,6 +19,17 @@ type PostStats {
   views Int
 }
 
+type PostProvenance {
+  source String
+  agent  String?
+  model  String?
+}
+
+enum PostContentFormat {
+  markdown
+  tiptap
+}
+
 model User {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   email     String   @unique
@@ -30,9 +41,11 @@ model User {
 }
 
 model PostContent {
-  id      String @id @default(auto()) @map("_id") @db.ObjectId
-  content Json
-  post    Post?
+  id       String  @id @default(auto()) @map("_id") @db.ObjectId
+  format   PostContentFormat?
+  markdown String?
+  content  Json?
+  post     Post?
 }
 
 model Post {
@@ -42,6 +55,7 @@ model Post {
   description String
   cover       String?
   metadata    PostMetadata
+  provenance  PostProvenance?
   slug        String       @unique
   stats       PostStats
   title       String
@@ -104,4 +118,17 @@ model FeatureFlag {
   updatedAt   DateTime @updatedAt
 
   @@map("feature_flags")
+}
+
+// Current and retired public slugs share a namespace. Older posts register on rename.
+model PostSlug {
+  slug   String @id @map("_id")
+  postId String @db.ObjectId
+}
+
+model BlogUpload {
+  id        String   @id @map("_id")
+  urls      String[]
+  cleaning  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
 }

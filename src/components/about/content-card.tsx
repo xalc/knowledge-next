@@ -9,7 +9,7 @@ const notes = [
 ];
 const tools = [
   ["节假日日历", "/utils/calendar"],
-  ["AI 助手", "/utils/skills"],
+  ["文章管理", "/dashboard/posts"],
   ["3D 时间轴", "/utils/timeline"],
 ];
 

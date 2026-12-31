@@ -1,10 +1,24 @@
 import { prisma } from "@/lib/prisma";
+import { permanentRedirect } from "next/navigation";
 import { unstable_cache } from "next/cache";
+
+// Only send display fields to the public list and home page.
+const publicSummary = {
+  title: true,
+  slug: true,
+  description: true,
+  cover: true,
+  metadata: true,
+  stats: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
 
 const getPosts = unstable_cache(
   async () => {
     try {
       const allPosts = await prisma.post.findMany({
+        select: publicSummary,
         orderBy: {
           createdAt: "desc",
         },
@@ -24,6 +38,7 @@ const getRecentPosts = unstable_cache(
   async () => {
     try {
       const allPosts = await prisma.post.findMany({
+        select: publicSummary,
         orderBy: {
           createdAt: "desc",
         },
@@ -40,7 +55,7 @@ const getRecentPosts = unstable_cache(
   { revalidate: 60, tags: ["posts"] },
 );
 
-const getPost = unstable_cache(
+const lookupPost = unstable_cache(
   async (slug: string) => {
     try {
       const post = await prisma.post.findUnique({
@@ -51,8 +66,13 @@ const getPost = unstable_cache(
           postcontent: true,
         },
       });
-      console.log("get post from db without cache");
-      return post;
+      if (post) return post;
+      const alias = await prisma.postSlug.findUnique({ where: { slug } });
+      if (!alias) return null;
+      return await prisma.post.findUnique({
+        where: { id: alias.postId },
+        include: { postcontent: true },
+      });
     } catch (e) {
       console.error(e);
       return null;
@@ -61,6 +81,12 @@ const getPost = unstable_cache(
   ["post-by-slug"],
   { revalidate: 60, tags: ["posts"] },
 );
+
+async function getPost(slug: string) {
+  const post = await lookupPost(slug);
+  if (post && post.slug !== slug) permanentRedirect(`/blogs/${encodeURIComponent(post.slug)}`);
+  return post;
+}
 
 const getAllTags = unstable_cache(
   async () => {
@@ -94,5 +120,16 @@ const getAllTags = unstable_cache(
   ["post-tags"],
   { revalidate: 300, tags: ["posts"] },
 );
+
+async function getAdjacentPosts(slug: string) {
+  const posts = await getPosts();
+  const currentIndex = posts.findIndex(post => post.slug === slug);
+
+  return {
+    previousPost: currentIndex >= 0 ? (posts[currentIndex + 1] ?? null) : null,
+    nextPost: currentIndex > 0 ? (posts[currentIndex - 1] ?? null) : null,
+  };
+}
+
 export const revalidate = 60;
-export { getPosts, getPost, getRecentPosts, getAllTags };
+export { getPosts, getPost, getRecentPosts, getAllTags, getAdjacentPosts };

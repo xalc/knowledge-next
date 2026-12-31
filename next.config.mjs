@@ -1,18 +1,15 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
-const withPWA = require("next-pwa")({
-  dest: "public", // Service Worker 和 manifest 文件输出目录，通常是 public 文件夹
-  disable: process.env.NODE_ENV === "development", // 开发环境下禁用 PWA，避免干扰开发
-  register: true, // 自动注册 Service Worker
-  skipWaiting: true, //  Service Worker 更新时，跳过 waiting 状态立即生效
-  // Next.js 15 不再产出 /_next/app-build-manifest.json，避免预缓存 404
-  buildExcludes: [/app-build-manifest\.json$/],
-  // ... 其他 next-pwa 配置选项 (可选)
-});
+import { withSerwist } from "@serwist/turbopack";
 
 const nextConfig = {
   devIndicators: false,
   transpilePackages: ["next-mdx-remote"],
   images: {
+    // Next.js 16 起，本地图片带 query string 需显式声明（MDX 图片走 /api/image?src=...）
+    localPatterns: [
+      {
+        pathname: "/api/image",
+      },
+    ],
     remotePatterns: [
       {
         protocol: "https",
@@ -46,4 +43,4 @@ const nextConfig = {
   },
 };
 
-module.exports = withPWA(nextConfig);
+export default withSerwist(nextConfig);

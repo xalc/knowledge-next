@@ -338,7 +338,7 @@ describe("POST /api/ai-posts", () => {
         updatedAt: expect.any(Date),
       }),
     });
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts");
+    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
   it("stores top-level source, agent and model as provenance", async () => {
@@ -766,7 +766,7 @@ describe("POST /api/ai-posts", () => {
     expect(new Date(body.data.updatedAt).getTime()).toBeGreaterThan(
       new Date(EXPECTED_UPDATED_AT).getTime(),
     );
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts");
+    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
   it("updates legacy content while preserving its JSON backup and metadata", async () => {

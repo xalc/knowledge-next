@@ -435,7 +435,7 @@ export const syncWRDataToDB = async (
     steps.push({ step: "bookshelf", ok: false, error: message });
     if (error instanceof WeReadGatewayUpgradeError) {
       logger("[SYNC] Stopped because the WeRead skill gateway requires an upgrade.");
-      revalidateTag("wereader");
+      revalidateTag("wereader", { expire: 0 });
       return buildSyncResult(steps);
     }
   }
@@ -454,7 +454,7 @@ export const syncWRDataToDB = async (
     }
   }
 
-  revalidateTag("wereader");
+  revalidateTag("wereader", { expire: 0 });
   const result = buildSyncResult(steps);
 
   logger(`[SYNC] Done. overall=${result.ok ? "success" : "partial-failure"}`);

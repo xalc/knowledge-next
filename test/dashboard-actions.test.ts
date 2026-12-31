@@ -209,7 +209,7 @@ describe("dashboard article management", () => {
       }),
     );
     expect(result.ok).toBe(true);
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts");
+    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
   it("returns a conflict when the post changed after the form loaded", async () => {

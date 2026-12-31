@@ -82,7 +82,7 @@ export const mdxComponents = {
   ),
   img: ({ className, alt, src }: React.ImgHTMLAttributes<HTMLImageElement>) => (
     <Image
-      src={`/api/image?src=${encodeURIComponent(src)}`}
+      src={`/api/image?src=${encodeURIComponent(typeof src === "string" ? src : "")}`}
       alt={alt ?? ""}
       className={cn("my-6 h-auto max-w-full rounded-lg", className)}
       width={1600}

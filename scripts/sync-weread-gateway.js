@@ -23,6 +23,13 @@ const SYNC_SKIP = new Set(
     .map(item => item.trim())
     .filter(Boolean),
 );
+// FULL_SYNC=1 re-fetches everything (history backfill / rebuild). Default is incremental:
+// only months, profile scopes, and books that actually changed since the last run.
+const FULL_SYNC = /^(1|true|yes)$/i.test(process.env.WEREAD_FULL_SYNC || "");
+
+// Book ids whose shelf readUpdateTime changed (or that are new) in this run's bookshelf step.
+// null means the bookshelf step did not run, so read-info falls back to missing rows only.
+let pendingReadInfoBookIds = null;
 
 let cachedApiKey;
 
@@ -64,6 +71,67 @@ function currentReadingYear() {
     year: "numeric",
   }).format(new Date());
   return Number(year);
+}
+
+function currentReadingYearMonth() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const pick = type => Number(parts.find(part => part.type === type).value);
+  return { year: pick("year"), month: pick("month") };
+}
+
+// [N-1 months ..., current month] in Asia/Shanghai time. Crossing a year boundary (e.g. January)
+// automatically reaches back to December of the previous year.
+function recentReadingMonths(count = 2) {
+  const { year, month } = currentReadingYearMonth();
+  const months = [];
+  let cursorYear = year;
+  let cursorMonth = month;
+  for (let index = 0; index < count; index += 1) {
+    months.push({ year: cursorYear, month: cursorMonth });
+    cursorMonth -= 1;
+    if (cursorMonth === 0) {
+      cursorMonth = 12;
+      cursorYear -= 1;
+    }
+  }
+  return months.reverse();
+}
+
+function readingSummaryTargets() {
+  if (FULL_SYNC) {
+    const targets = [];
+    for (let year = READING_SUMMARY_START_YEAR; year <= READING_SUMMARY_END_YEAR; year += 1) {
+      for (let month = 1; month <= 12; month += 1) {
+        targets.push({ year, month });
+      }
+    }
+    return targets;
+  }
+  return recentReadingMonths(2);
+}
+
+function readingProfileScopes() {
+  const scopes = [{ id: "overall", payload: { mode: "overall" } }];
+  if (FULL_SYNC) {
+    for (let year = READING_SUMMARY_START_YEAR; year <= READING_SUMMARY_END_YEAR; year += 1) {
+      scopes.push({ id: String(year), payload: { mode: "annually", baseTime: yearMidUnix(year) } });
+    }
+    return scopes;
+  }
+  const { year, month } = currentReadingYearMonth();
+  // Past annual profiles are immutable; in January also refresh the closing year once more.
+  const years = month === 1 ? [year - 1, year] : [year];
+  for (const targetYear of years) {
+    scopes.push({
+      id: String(targetYear),
+      payload: { mode: "annually", baseTime: yearMidUnix(targetYear) },
+    });
+  }
+  return scopes;
 }
 
 function monthStartUnix(year, month) {
@@ -185,6 +253,7 @@ async function mapWithConcurrency(items, concurrency, mapper) {
 }
 
 function shouldRefreshProgress(book, existing) {
+  if (FULL_SYNC) return true;
   if (!existing) return true;
   if (Number(existing.readUpdateTime || 0) !== Number(book.readUpdateTime || 0)) return true;
   if (!existing.readProgress) return true;
@@ -197,7 +266,6 @@ function shouldRefreshProgress(book, existing) {
   ) {
     return true;
   }
-  if (Number(book.finishReading ?? existing.finishReading) !== 1) return true;
   return false;
 }
 
@@ -330,9 +398,19 @@ async function syncBookshelf() {
   const progressTargets = books.filter(book =>
     shouldRefreshProgress(book, existingByBookId.get(book.bookId)),
   );
+  pendingReadInfoBookIds = new Set(
+    books
+      .filter(book => {
+        if (FULL_SYNC) return true;
+        const existing = existingByBookId.get(book.bookId);
+        if (!existing) return true;
+        return Number(existing.readUpdateTime || 0) !== Number(book.readUpdateTime || 0);
+      })
+      .map(book => book.bookId),
+  );
 
   console.log(
-    `[sync][bookshelf(gateway)] visible books=${books.length}, albums=${albumCount}, mp=${hasMp ? 1 : 0}, progressTargets=${progressTargets.length}`,
+    `[sync][bookshelf(gateway)] visible books=${books.length}, albums=${albumCount}, mp=${hasMp ? 1 : 0}, progressTargets=${progressTargets.length}, readInfoDirty=${pendingReadInfoBookIds.size}`,
   );
 
   const { progressByBookId, failed: progressFailed } = await fetchProgressForBooks(progressTargets);
@@ -368,47 +446,50 @@ async function syncReadingSummary() {
   let monthCount = 0;
   let registerTime = "";
 
-  for (let year = READING_SUMMARY_START_YEAR; year <= READING_SUMMARY_END_YEAR; year += 1) {
-    for (let month = 1; month <= 12; month += 1) {
-      const detail = await callWeReadGateway("/readdata/detail", {
-        mode: "monthly",
-        baseTime: monthStartUnix(year, month),
-      });
-      monthCount += 1;
+  const targets = readingSummaryTargets();
+  for (const { year, month } of targets) {
+    const detail = await callWeReadGateway("/readdata/detail", {
+      mode: "monthly",
+      baseTime: monthStartUnix(year, month),
+    });
+    monthCount += 1;
 
-      if (detail.registTime) registerTime = String(detail.registTime);
+    if (detail.registTime) registerTime = String(detail.registTime);
 
-      const readTimes =
-        detail.readTimes && typeof detail.readTimes === "object" ? detail.readTimes : {};
-      const entries = Object.entries(readTimes);
-      total += entries.length;
+    const readTimes =
+      detail.readTimes && typeof detail.readTimes === "object" ? detail.readTimes : {};
+    const entries = Object.entries(readTimes);
+    total += entries.length;
 
-      for (const [dayId, seconds] of entries) {
-        const readingSeconds = Math.trunc(Number(seconds) || 0);
-        const existing = existingById.get(dayId);
-        if (existing === undefined) {
-          created += 1;
-          existingById.set(dayId, readingSeconds);
-          await prisma.wRReadingSummary.upsert({
-            where: { id: dayId },
-            update: { readingSeconds },
-            create: { id: dayId, readingSeconds },
-          });
-        } else if (existing !== readingSeconds) {
-          updated += 1;
-          existingById.set(dayId, readingSeconds);
-          await prisma.wRReadingSummary.upsert({
-            where: { id: dayId },
-            update: { readingSeconds },
-            create: { id: dayId, readingSeconds },
-          });
-        } else {
-          skipped += 1;
-        }
+    for (const [dayId, seconds] of entries) {
+      const readingSeconds = Math.trunc(Number(seconds) || 0);
+      const existing = existingById.get(dayId);
+      if (existing === undefined) {
+        created += 1;
+        existingById.set(dayId, readingSeconds);
+        await prisma.wRReadingSummary.upsert({
+          where: { id: dayId },
+          update: { readingSeconds },
+          create: { id: dayId, readingSeconds },
+        });
+      } else if (existing !== readingSeconds) {
+        updated += 1;
+        existingById.set(dayId, readingSeconds);
+        await prisma.wRReadingSummary.upsert({
+          where: { id: dayId },
+          update: { readingSeconds },
+          create: { id: dayId, readingSeconds },
+        });
+      } else {
+        skipped += 1;
       }
     }
-    console.log(`[sync][readingSummary(gateway-monthly)] year=${year} processed`);
   }
+  console.log(
+    `[sync][readingSummary(gateway-monthly)] targets=${targets
+      .map(target => `${target.year}-${String(target.month).padStart(2, "0")}`)
+      .join(",")}`,
+  );
 
   const syncTime = String(Math.floor(Date.now() / 1000));
   await prisma.wRMeta.upsert({
@@ -425,8 +506,10 @@ async function syncReadingSummary() {
     });
   }
 
+  const targetYears = Array.from(new Set(targets.map(target => target.year))).sort((a, b) => a - b);
+
   return {
-    years: `${READING_SUMMARY_START_YEAR}-${READING_SUMMARY_END_YEAR}`,
+    years: targetYears.join("-"),
     months: monthCount,
     total,
     created,
@@ -499,10 +582,7 @@ function normalizeReadingProfile(response) {
 }
 
 async function syncReadingProfile() {
-  const scopes = [{ id: "overall", payload: { mode: "overall" } }];
-  for (let year = READING_SUMMARY_START_YEAR; year <= READING_SUMMARY_END_YEAR; year += 1) {
-    scopes.push({ id: String(year), payload: { mode: "annually", baseTime: yearMidUnix(year) } });
-  }
+  const scopes = readingProfileScopes();
 
   let count = 0;
   for (const scope of scopes) {
@@ -536,6 +616,9 @@ async function syncNotebooks() {
     totalNoteCount = toNumber(response.totalNoteCount, totalNoteCount);
 
     const books = toTrimmedArray(response.books);
+    console.log(
+      `[sync][notebooks(gateway)] page ${pages} fetched: books=${books.length}, hasMore=${response.hasMore}`,
+    );
     for (const entry of books) {
       const bookId = String(entry.bookId || entry.book?.bookId || "");
       if (!bookId) continue;
@@ -552,6 +635,9 @@ async function syncNotebooks() {
         create: { id: bookId, ...doc },
       });
       total += 1;
+      if (total % 25 === 0) {
+        console.log(`[sync][notebooks(gateway)] upsert completed ${total}`);
+      }
     }
 
     const nextLastSort = books.length ? toNumber(books[books.length - 1].sort) : 0;
@@ -594,7 +680,21 @@ function normalizeReadInfo(bookId, response) {
 }
 
 async function syncBookReadInfo() {
-  const books = await prisma.wRBookShelt.findMany({ select: { bookId: true } });
+  const shelfBooks = await prisma.wRBookShelt.findMany({ select: { bookId: true } });
+  const existingReadInfo = await prisma.wRBookReadInfo.findMany({ select: { bookId: true } });
+  const existingReadInfoIds = new Set(existingReadInfo.map(row => row.bookId));
+
+  let mode = "full";
+  let books = shelfBooks;
+  if (!FULL_SYNC) {
+    const dirty = pendingReadInfoBookIds;
+    mode = dirty === null ? "missing-only" : "changed";
+    books = shelfBooks.filter(book => {
+      if (!existingReadInfoIds.has(book.bookId)) return true;
+      return dirty !== null && dirty.has(book.bookId);
+    });
+  }
+
   let completed = 0;
   let updated = 0;
   let failed = 0;
@@ -625,9 +725,9 @@ async function syncBookReadInfo() {
   });
 
   console.log(
-    `[sync][bookReadInfo(gateway)] success: books=${books.length}, updated=${updated}, failed=${failed}`,
+    `[sync][bookReadInfo(gateway)] success: books=${books.length}, updated=${updated}, failed=${failed}, mode=${mode}`,
   );
-  return { books: books.length, updated, failed };
+  return { books: books.length, updated, failed, mode };
 }
 
 function formatError(error) {
@@ -636,7 +736,9 @@ function formatError(error) {
 
 async function main() {
   const steps = [];
-  console.log(`[sync] Start WeRead gateway sync, skill_version=${WEREAD_SKILL_VERSION}`);
+  console.log(
+    `[sync] Start WeRead gateway sync, skill_version=${WEREAD_SKILL_VERSION}, mode=${FULL_SYNC ? "full" : "incremental"}`,
+  );
   console.log(
     "[sync] Backup reminder: keep a fresh raw export under .db-backups/ before data-changing syncs.",
   );
@@ -706,7 +808,8 @@ async function main() {
     "bookReadInfo",
     "bookReadInfo(gateway)",
     syncBookReadInfo,
-    result => `books=${result.books}, updated=${result.updated}, failed=${result.failed}`,
+    result =>
+      `books=${result.books}, updated=${result.updated}, failed=${result.failed}, mode=${result.mode}`,
   );
 
   const ok = steps.every(step => step.ok);

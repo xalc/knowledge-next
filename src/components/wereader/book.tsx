@@ -16,6 +16,16 @@ export function formatDuration(seconds: number) {
   return [hours && hours + " 小时", minutes && minutes + " 分钟"].filter(Boolean).join(" ");
 }
 
+const finishedMonthFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "long",
+});
+
+export function formatFinishedMonth(seconds: number) {
+  return finishedMonthFormatter.format(new Date(seconds * 1000));
+}
+
 export function BookCover({ book, className }: { book: ShelfBook; className?: string }) {
   const large = book.cover?.replace(/\/s_([^/]+)$/, "/t6_$1");
   const [src, setSrc] = useState(large);
@@ -48,8 +58,10 @@ export function BookProgress({ book }: { book: ShelfBook }) {
   if (book.finished) {
     return (
       <span className="flex h-5 items-center gap-1 text-xs text-muted-foreground">
-        <Check className="size-4 text-brand" aria-hidden />
-        已读完
+        <Check className="size-4 shrink-0 text-brand" aria-hidden />
+        <span className="truncate">
+          {book.finishedAt ? `读完于 ${formatFinishedMonth(book.finishedAt)}` : "已读完"}
+        </span>
       </span>
     );
   }

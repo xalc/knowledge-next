@@ -15,6 +15,7 @@ export default function BooksView({ books }: { books: ShelfBook[] }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState("recent");
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
   const trigger = useRef<HTMLButtonElement>(null);
 
   if (!books.length) {
@@ -28,21 +29,52 @@ export default function BooksView({ books }: { books: ShelfBook[] }) {
   }
 
   const keyword = query.trim().toLowerCase();
+  const categoryOf = (book: ShelfBook) => book.category?.split("-")[0]?.trim() || "未分类";
   const matches = books.filter(
     book =>
       !keyword || [book.title, book.author].some(value => value.toLowerCase().includes(keyword)),
   );
-  const finished = matches.filter(book => book.finished).length;
-  const counts = { all: matches.length, reading: matches.length - finished, finished };
-  const visible = matches
+  const searched = matches.filter(book => category === "all" || categoryOf(book) === category);
+  const finished = searched.filter(book => book.finished).length;
+  const counts = { all: searched.length, reading: searched.length - finished, finished };
+
+  const categoryCounts = new Map<string, number>();
+  matches
     .filter(book => filter === "all" || book.finished === (filter === "finished"))
-    .sort((a, b) => (sort === "progress" && b.progress - a.progress) || b.updatedAt - a.updatedAt);
+    .forEach(book => {
+      const name = categoryOf(book);
+      categoryCounts.set(name, (categoryCounts.get(name) ?? 0) + 1);
+    });
+  const categories = Array.from(categoryCounts.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-Hans-CN"));
+
+  const visible = searched
+    .filter(book => filter === "all" || book.finished === (filter === "finished"))
+    .sort((a, b) => {
+      if (sort === "progress") return b.progress - a.progress;
+      if (sort === "duration") return b.seconds - a.seconds;
+      return b.updatedAt - a.updatedAt;
+    });
   const Item = listView ? BookListItem : BookGridItem;
 
   return (
     <>
       <BooksSelector
-        {...{ counts, filter, setFilter, query, setQuery, sort, setSort, listView, setListView }}
+        {...{
+          counts,
+          filter,
+          setFilter,
+          query,
+          setQuery,
+          sort,
+          setSort,
+          listView,
+          setListView,
+          categories,
+          category,
+          setCategory,
+        }}
       />
       <p className="sr-only" aria-live="polite">
         共 {visible.length} 本书
@@ -78,6 +110,7 @@ export default function BooksView({ books }: { books: ShelfBook[] }) {
             onClick={() => {
               setFilter("all");
               setQuery("");
+              setCategory("all");
             }}
           >
             查看全部书籍
@@ -142,6 +175,49 @@ function BookDetails({
                 </dd>
               </div>
             </dl>
+            {selected.readInfo && selected.readInfo.totalReadDay > 0 && (
+              <section aria-label="这本书的阅读史" className="mt-2 border-t pt-5">
+                <h3 className="text-sm font-medium">这本书的阅读史</h3>
+                <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                  <div>
+                    <dt className="text-muted-foreground">读了</dt>
+                    <dd className="mt-1 font-medium tabular-nums">
+                      {selected.readInfo.totalReadDay} 天
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">最长连续</dt>
+                    <dd className="mt-1 font-medium tabular-nums">
+                      {selected.readInfo.continueReadDays} 天
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">最长的一天</dt>
+                    <dd className="mt-1 font-medium tabular-nums">
+                      {formatDuration(selected.readInfo.longestReadingTime)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">笔记</dt>
+                    <dd className="mt-1 font-medium tabular-nums">{selected.noteCount} 条</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">开始阅读</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {selected.readInfo.beginReadingDate
+                        ? formatDate(selected.readInfo.beginReadingDate)
+                        : "—"}
+                    </dd>
+                  </div>
+                  {selected.finishedAt ? (
+                    <div>
+                      <dt className="text-muted-foreground">读完于</dt>
+                      <dd className="mt-1 tabular-nums">{formatDate(selected.finishedAt)}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </section>
+            )}
           </>
         )}
       </DialogContent>

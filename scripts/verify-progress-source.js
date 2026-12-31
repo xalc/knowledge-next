@@ -10,7 +10,7 @@ const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
 
 const WEREAD_GATEWAY_URL = "https://i.weread.qq.com/api/agent/gateway";
-const WEREAD_SKILL_VERSION = "1.0.4";
+const WEREAD_SKILL_VERSION = "1.0.7";
 const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
 
 let cachedApiKey;

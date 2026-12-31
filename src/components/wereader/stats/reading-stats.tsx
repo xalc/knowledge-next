@@ -37,7 +37,7 @@ export default function ReadingStats({
       label: "平均每日阅读",
       value: days ? Math.round(totalSeconds / days / 60) : "—",
       unit: "分钟",
-      subtitle: `按 ${days} 个自然日计算`,
+      subtitle: days ? `按 ${days} 个自然日计算` : "暂无记录",
     },
     {
       label: "单日最长阅读",

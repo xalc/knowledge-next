@@ -11,7 +11,7 @@ const READING_TIME_SYNC_KEY = "readingTime";
 const REGISTER_TIME_KEY = "registerTime";
 const READING_SUMMARY_START_YEAR = Number(process.env.WEREAD_SUMMARY_START_YEAR || 2021);
 const READING_SUMMARY_END_YEAR = Number(
-  process.env.WEREAD_SUMMARY_END_YEAR || new Date().getFullYear(),
+  process.env.WEREAD_SUMMARY_END_YEAR || currentReadingYear(),
 );
 const PROGRESS_CONCURRENCY = Number(process.env.WEREAD_PROGRESS_CONCURRENCY || 5);
 const BOOK_UPSERT_CONCURRENCY = Number(process.env.WEREAD_BOOK_UPSERT_CONCURRENCY || 10);
@@ -56,6 +56,14 @@ function toNumber(value, fallback = 0) {
 function toNumberOrNull(value) {
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
+function currentReadingYear() {
+  const year = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+  }).format(new Date());
+  return Number(year);
 }
 
 function monthStartUnix(year, month) {

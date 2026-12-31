@@ -5,6 +5,9 @@ import { unstable_cache } from "next/cache";
 import { readingDate, readingYearStart } from "./calendar";
 import { toShelfBook, type ShelfBook } from "./shelf-book";
 
+// The gateway's per-year reading profile covers 2021 onward (see syncReadingProfile).
+const REPORT_START_YEAR = 2021;
+
 type ReadingSummaryRow = {
   id: string;
   readingSeconds: number;
@@ -76,7 +79,7 @@ export const getReadingSummary = unstable_cache(
   { revalidate: 600, tags: ["wereader"] },
 );
 
-const buildSummaryFromBooksByYear = async (year: number) => {
+const buildSummaryFromBooksByYear = async (year: number, fallbackSyncTime = 0) => {
   const firstDayUnix = readingYearStart(year).unix();
   const nextYearFirstDayUnix = readingYearStart(year + 1).unix();
 
@@ -111,7 +114,11 @@ const buildSummaryFromBooksByYear = async (year: number) => {
     .map(([id, readingSeconds]) => ({ id, readingSeconds }))
     .sort((a, b) => Number(a.id) - Number(b.id));
 
-  return { yearSummary, lastSyncTime: String(lastSyncTime || 0), estimated: true };
+  return {
+    yearSummary,
+    lastSyncTime: String(Math.max(lastSyncTime, fallbackSyncTime) || 0),
+    estimated: true,
+  };
 };
 
 export type ReadingProfileCategory = {
@@ -226,15 +233,20 @@ export async function getReadingReport(year: number): Promise<ReadingReport> {
     totalsByYear.set(rowYear, current);
   }
 
-  const yearTotals: YearTotal[] = Array.from(totalsByYear.entries())
-    .filter(([itemYear]) => itemYear >= 2021)
-    .sort((a, b) => a[0] - b[0])
-    .map(([itemYear, value]) => ({
+  const yearTotals: YearTotal[] = Array.from(
+    {
+      length: Math.max(readingDate().year(), year, ...totalsByYear.keys()) - REPORT_START_YEAR + 1,
+    },
+    (_, index) => REPORT_START_YEAR + index,
+  ).map(itemYear => {
+    const value = totalsByYear.get(itemYear);
+    return {
       year: itemYear,
-      seconds: value.seconds,
-      days: value.days,
+      seconds: value?.seconds ?? 0,
+      days: value?.days ?? 0,
       finishedCount: profiles[String(itemYear)]?.finishedCount ?? null,
-    }));
+    };
+  });
 
   const finishedIds = new Set(profile?.finishedIds ?? []);
   const finishedBooks = books
@@ -266,5 +278,5 @@ export async function getReadingSummaryByYear(year: number) {
     return { yearSummary, lastSyncTime, estimated: false };
   }
 
-  return await buildSummaryFromBooksByYear(year);
+  return await buildSummaryFromBooksByYear(year, Number(lastSyncTime) || 0);
 }

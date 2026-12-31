@@ -60,7 +60,7 @@ export default function CategoryBars({
 
       {items.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground">
-          {scope === "year" && !hasYearData ? `${year} 年暂未同步到分类数据。` : "暂无分类数据。"}
+          {scope === "year" && !hasYearData ? `${year} 年还没有分类数据。` : "暂无分类数据。"}
         </p>
       ) : (
         <ol className="mt-7 space-y-5">

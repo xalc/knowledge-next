@@ -1,30 +1,33 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import js from "@eslint/js";
-import { FlatCompat } from "@eslint/eslintrc";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
+import prettierRecommended from "eslint-plugin-prettier/recommended";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-  recommendedConfig: js.configs.recommended,
-  allConfig: js.configs.all,
-});
 const eslintConfig = [
-  ...compat.config({
-    extends: [
-      "eslint:recommended",
-      "next",
-      "next/core-web-vitals",
-      "next/typescript",
-      "plugin:@typescript-eslint/recommended",
-      "prettier",
-      "plugin:prettier/recommended",
+  ...nextVitals,
+  ...nextTs,
+  prettierRecommended,
+  // 全局忽略（仅含 ignores 的对象在 flat config 中等价于 globalIgnores）
+  {
+    ignores: [
+      ".next/**",
+      "out/**",
+      "build/**",
+      "public/**",
+      "scripts/**",
+      "prisma/**",
+      "next-env.d.ts",
     ],
+  },
+  {
     rules: {
       "@next/next/no-img-element": "off",
+      // eslint-config-next@16 内置 eslint-plugin-react-hooks v7，新增规则暂降级为 warn，
+      // 相关 React 写法修复留待后续单独处理（见升级报告）
+      "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/refs": "warn",
+      "react-hooks/purity": "warn",
     },
-  }),
+  },
 ];
 
 export default eslintConfig;

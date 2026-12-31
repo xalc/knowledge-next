@@ -320,7 +320,7 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
       await commitUploads(tx, payload.uploadBatch);
       return created;
     });
-    revalidateTag("posts");
+    revalidateTag("posts", { expire: 0 });
 
     return success(
       {
@@ -504,7 +504,7 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
     });
     if (!result) return fail(409, "文章已被其他请求更新，请重新读取后再修改");
 
-    revalidateTag("posts");
+    revalidateTag("posts", { expire: 0 });
     const finalSlug = newSlug ?? currentSlug;
     return success(
       {

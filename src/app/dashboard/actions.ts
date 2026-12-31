@@ -312,7 +312,7 @@ export async function updateManagedPost(input: {
       };
     }
 
-    revalidateTag("posts");
+    revalidateTag("posts", { expire: 0 });
     return { ok: true, updatedAt: updatedAt.toISOString() };
   } catch (error) {
     console.error("更新文章信息失败:", error);

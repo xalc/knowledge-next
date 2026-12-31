@@ -9,6 +9,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "@/components/ui/toaster";
 import LocalServiceWorkerCleanup from "@/components/pwa/local-sw-cleanup";
+import { SerwistProvider } from "@serwist/turbopack/react";
 export const metadata: Metadata = {
   verification: { google: "_lv6oskWRfi00Z3rjMkNWOr9jHofZIU71abSExDAeUs" },
   title: {
@@ -48,35 +49,37 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <meta name="apple-mobile-web-app-title" content="blog"></meta>
       <link rel="apple-touch-icon" href="/favor/apple-touch-icon.png" />
       <body>
-        <LocalServiceWorkerCleanup />
-        <ThemeProvider
-          attribute="class"
-          enableSystem
-          defaultTheme="system"
-          disableTransitionOnChange
-          themes={[
-            "light",
-            "dark",
-            "zinc",
-            "zinc-dark",
-            "rose",
-            "rose-dark",
-            "yellow",
-            "yellow-dark",
-          ]}
-        >
-          <WrapUserProfile>
-            <UILayout>{children}</UILayout>
+        <SerwistProvider swUrl="/serwist/sw.js" disable={process.env.NODE_ENV === "development"}>
+          <LocalServiceWorkerCleanup />
+          <ThemeProvider
+            attribute="class"
+            enableSystem
+            defaultTheme="system"
+            disableTransitionOnChange
+            themes={[
+              "light",
+              "dark",
+              "zinc",
+              "zinc-dark",
+              "rose",
+              "rose-dark",
+              "yellow",
+              "yellow-dark",
+            ]}
+          >
+            <WrapUserProfile>
+              <UILayout>{children}</UILayout>
 
-            <Toaster />
-          </WrapUserProfile>
-        </ThemeProvider>
-        {process.env.NODE_ENV === "production" && (
-          <>
-            <Analytics />
-            <SpeedInsights />
-          </>
-        )}
+              <Toaster />
+            </WrapUserProfile>
+          </ThemeProvider>
+          {process.env.NODE_ENV === "production" && (
+            <>
+              <Analytics />
+              <SpeedInsights />
+            </>
+          )}
+        </SerwistProvider>
       </body>
     </html>
   );

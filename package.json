@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "agents": "node scripts/agents.mjs",
     "dev": "next dev",
     "build": "prisma generate && next build",
     "postbuild": "next-sitemap",

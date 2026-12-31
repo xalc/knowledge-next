@@ -48,3 +48,31 @@ export const getGridCellClasses = (level: number) =>
     "rounded-[3px]",
     ["bg-muted", "bg-brand/20", "bg-brand/40", "bg-brand/60", "bg-brand/80", "bg-brand"][level],
   );
+
+export function getLongestStreak(summarys: { id: string; readingSeconds: number }[]) {
+  const days = summarys
+    .filter(item => item.readingSeconds > 0)
+    .map(item => Number(item.id))
+    .filter(value => Number.isFinite(value))
+    .sort((a, b) => a - b);
+
+  let longest = 0;
+  let current = 0;
+  let previous: number | null = null;
+
+  for (const day of days) {
+    if (previous !== null && day - previous === 86400) {
+      current += 1;
+    } else {
+      current = 1;
+    }
+    longest = Math.max(longest, current);
+    previous = day;
+  }
+
+  return longest;
+}
+
+export function formatSecondsAsHours(seconds: number) {
+  return Math.round(seconds / 3600).toLocaleString("zh-CN");
+}

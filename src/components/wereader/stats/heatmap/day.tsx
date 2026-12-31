@@ -2,8 +2,8 @@ import { readingDate } from "@/lib/wereader/calendar";
 import { useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ReadingSummaryType } from "@/types/reading-summary";
-import { cn } from "@/lib/utils";
-import { getReadingLevel, getReadingText, getGridCellClasses } from "../utils";
+import { getReadingLevel, getReadingText } from "../utils";
+import HeatCell from "./heat-cell";
 
 export type HeatmapProps = {
   summarys: ReadingSummaryType[];
@@ -38,7 +38,11 @@ export function Day({
   const level = getReadingLevel(seconds, maxSeconds);
   const label = dateFormatter.format(date) + " · " + Math.round(seconds / 60) + " 分钟";
   if (lastSyncTime > 0 && timestamp > lastSyncTime) {
-    return <div className="aspect-square rounded-[3px] bg-muted/40" />;
+    return (
+      <div className="aspect-square">
+        <HeatCell level={0} className="opacity-40" />
+      </div>
+    );
   }
 
   return (
@@ -47,10 +51,7 @@ export function Day({
         <button
           aria-label={label}
           tabIndex={readingDate(timestamp).date() === 1 ? 0 : -1}
-          className={cn(
-            "aspect-square hover:ring-1 hover:ring-foreground hover:ring-offset-1 hover:ring-offset-background",
-            getGridCellClasses(level),
-          )}
+          className="block aspect-square w-full rounded-[3px] hover:ring-1 hover:ring-foreground hover:ring-offset-1 hover:ring-offset-background"
           onClick={event => {
             // Radix normally dismisses the tooltip on click, including touch taps.
             event.preventDefault();
@@ -67,7 +68,9 @@ export function Day({
             );
             days[days.indexOf(event.currentTarget) + step]?.focus();
           }}
-        />
+        >
+          <HeatCell level={level} />
+        </button>
       </TooltipTrigger>
       <TooltipContent>
         <p>{label}</p>

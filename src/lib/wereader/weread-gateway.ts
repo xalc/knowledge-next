@@ -1,5 +1,5 @@
 const WEREAD_GATEWAY_URL = "https://i.weread.qq.com/api/agent/gateway";
-export const WEREAD_SKILL_VERSION = "1.0.4";
+export const WEREAD_SKILL_VERSION = "1.0.7";
 const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
 
 type GatewayEnvelope = {

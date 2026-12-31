@@ -23,7 +23,7 @@ describe("阅读统计的日期范围", () => {
     expect(readingPeriod(2026, start, now).days).toBe(1);
   });
 
-  it.each([2024, 2025, 2026])("%i 年的月历和年度热力图逐日一致", year => {
+  it.each([2024, 2025, 2026, 2027])("%i 年的月历和年度热力图逐日一致", year => {
     const weeks = getWeeksOfYear(year)
       .flat()
       .filter(Boolean)

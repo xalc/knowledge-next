@@ -1,16 +1,11 @@
-import { Calendar } from "@/components/calendar/calendar";
+import { Calendar, type Holiday } from "@/components/calendar/calendar";
 import { ToolHeader } from "../tool-header";
 import fs from "fs/promises";
 import path from "path";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-type Holiday = {
-  date: string;
-  type: string;
-  holidayname: string;
-  highway_free: boolean;
-};
+export const metadata = { title: "节假日日历" };
 
 const HOLIDAY_DIR = path.join(process.cwd(), "public", "holidays");
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -68,7 +63,8 @@ async function getHolidays(yearParam?: string) {
     throw new Error("No holiday JSON file found in public directory");
   }
 
-  const currentYear = new Date().getFullYear();
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const currentYear = Number(today.slice(0, 4));
   const requestedYear = parseYear(yearParam);
   const defaultYear = availableYears.includes(currentYear)
     ? currentYear
@@ -78,7 +74,7 @@ async function getHolidays(yearParam?: string) {
 
   const jsonData = await readHolidayFileByYear(year);
   const holidays = JSON.parse(jsonData) as Holiday[];
-  return { holidays, year, availableYears };
+  return { holidays, year, availableYears, today };
 }
 
 export default async function CalendarPage({
@@ -87,16 +83,17 @@ export default async function CalendarPage({
   searchParams: Promise<{ year?: string }>;
 }) {
   const { year: yearParam } = await searchParams;
-  const { holidays, year, availableYears } = await getHolidays(yearParam);
+  const { holidays, year, availableYears, today } = await getHolidays(yearParam);
   const highwayFreeDays = holidays.filter(
     item => item.type === "holiday" && item.highway_free,
   ).length;
   return (
     <div className="site-width pb-16 pt-6 sm:pt-10">
       <ToolHeader title={`${year} 年节假日日历`}>
-        查看调休和放假安排，全年高速免费通行 {highwayFreeDays} 天。
+        本站收录 {holidays.filter(item => item.type === "holiday").length} 天假期，其中{" "}
+        {highwayFreeDays} 天高速免费。
       </ToolHeader>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b pb-4">
         <nav aria-label="选择年份" className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
           {availableYears.map(itemYear => (
             <Link
@@ -114,20 +111,20 @@ export default async function CalendarPage({
             </Link>
           ))}
         </nav>
-        <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        <ul className="flex flex-wrap gap-x-3 gap-y-2 text-sm text-muted-foreground sm:gap-x-6">
           <li>
-            <span className="mr-1 font-semibold text-red-500 dark:text-red-400">休</span>法定节假日
+            <span className="mr-1 font-semibold text-brand">休</span>放假
           </li>
           <li>
-            <span className="mr-1 font-semibold text-blue-500 dark:text-blue-400">班</span>调整上班
+            <span className="mr-1 font-semibold text-blue-700 dark:text-blue-300">班</span>调班
           </li>
           <li>
-            <span className="mr-1 font-semibold text-green-500 dark:text-green-400">免</span>
+            <span className="mr-1 font-semibold text-emerald-700 dark:text-emerald-300">免</span>
             高速免费
           </li>
         </ul>
       </div>
-      <Calendar holidays={holidays} year={year} />
+      <Calendar key={year} holidays={holidays} year={year} today={today} />
     </div>
   );
 }

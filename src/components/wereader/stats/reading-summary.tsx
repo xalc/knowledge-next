@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readingDate, readingPeriod } from "@/lib/wereader/calendar";
 import { RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -18,6 +19,7 @@ import { getGridCellClasses, getReadingText } from "./utils";
 
 const START_YEAR = 2021;
 const syncDateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -28,7 +30,7 @@ const syncDateFormatter = new Intl.DateTimeFormat("zh-CN", {
 type Summary = Awaited<ReturnType<typeof readingSummaryAction>>;
 
 export default function ReadingSummary() {
-  const currentYear = new Date().getFullYear();
+  const currentYear = readingDate().year();
   const [year, setYear] = useState(currentYear);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<Summary | "error" | null>(null);
@@ -49,7 +51,12 @@ export default function ReadingSummary() {
   }, [year, retry]);
 
   const lastSyncTime = Number(result && result !== "error" && result.lastSyncTime);
-  const summary = result && result !== "error" ? result.yearSummary : [];
+  const { cutoff, days } = readingPeriod(year, lastSyncTime);
+  const estimated = result && result !== "error" && result.estimated;
+  const summary =
+    result && result !== "error"
+      ? result.yearSummary.filter(item => Number(item.id) <= cutoff)
+      : [];
   const years = Array.from(
     { length: currentYear - START_YEAR + 1 },
     (_, index) => currentYear - index,
@@ -57,7 +64,11 @@ export default function ReadingSummary() {
   return (
     <section aria-label="年度阅读统计">
       <div className="flex flex-col-reverse gap-2 border-b md:flex-row md:items-center md:justify-between">
-        <div className="flex gap-5 overflow-auto sm:gap-8" role="group" aria-label="选择年份">
+        <div
+          className="flex justify-between gap-3 overflow-auto sm:justify-start sm:gap-8"
+          role="group"
+          aria-label="选择年份"
+        >
           {years.map(option => (
             <button
               key={option}
@@ -86,7 +97,8 @@ export default function ReadingSummary() {
           {!result
             ? `正在读取 ${year} 年的记录…`
             : lastSyncTime > 0
-              ? "最近同步 " + syncDateFormatter.format(new Date(lastSyncTime * 1000))
+              ? (estimated ? "最近阅读 " : "最近同步 ") +
+                syncDateFormatter.format(new Date(lastSyncTime * 1000))
               : "暂无同步记录"}
         </p>
       </div>
@@ -117,7 +129,12 @@ export default function ReadingSummary() {
         </div>
       ) : (
         <>
-          <ReadingStats summarys={summary} year={year} />
+          {estimated && summary.length > 0 && (
+            <p className="mt-5 text-sm text-muted-foreground">
+              缺少逐日记录，时长按各书最近阅读日期汇总，仅供参考。
+            </p>
+          )}
+          <ReadingStats summarys={summary} days={days} />
           <div className="mb-7 mt-10 flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">年度热力图</h2>
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -138,7 +155,7 @@ export default function ReadingSummary() {
             </p>
           )}
           <div className="hidden lg:block">
-            <Heatmap summarys={summary} year={year} lastSyncTime={lastSyncTime} />
+            <Heatmap summarys={summary} year={year} lastSyncTime={cutoff} />
           </div>
           <Accordion type="single" defaultValue="summary" collapsible className="lg:hidden">
             <AccordionItem value="summary" className="border-none">
@@ -147,7 +164,7 @@ export default function ReadingSummary() {
               </AccordionTrigger>
               <AccordionContent>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3">
-                  <MonthHeatmap summarys={summary} year={year} lastSyncTime={lastSyncTime} />
+                  <MonthHeatmap summarys={summary} year={year} lastSyncTime={cutoff} />
                 </div>
               </AccordionContent>
             </AccordionItem>

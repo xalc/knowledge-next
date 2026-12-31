@@ -31,11 +31,11 @@ const DEFAULT_ARGS: Record<ToolName, Record<string, unknown>> = {
 };
 
 const TOOL_OPTIONS: { value: ToolName; label: string }[] = [
-  { value: "reading.overview", label: "reading.overview" },
-  { value: "reading.trend", label: "reading.trend" },
-  { value: "reading.books", label: "reading.books" },
-  { value: "reading.notes", label: "reading.notes" },
-  { value: "reading.plan", label: "reading.plan" },
+  { value: "reading.overview", label: "年度总览 · reading.overview" },
+  { value: "reading.trend", label: "阅读趋势 · reading.trend" },
+  { value: "reading.books", label: "书架明细 · reading.books" },
+  { value: "reading.notes", label: "笔记状态 · reading.notes" },
+  { value: "reading.plan", label: "阅读计划 · reading.plan" },
 ];
 
 function safeFormat(value: unknown) {
@@ -47,15 +47,20 @@ export default function ReadingSkillsDebugPage() {
   const [argsText, setArgsText] = useState(safeFormat(DEFAULT_ARGS["reading.overview"]));
   const [responseText, setResponseText] = useState("");
   const [toolList, setToolList] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [action, setAction] = useState<"list" | "call" | null>(null);
+  const loading = action !== null;
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     setArgsText(safeFormat(DEFAULT_ARGS[toolName]));
+    setResponseText("");
+    setCopied(false);
+    setError("");
   }, [toolName]);
 
   const loadTools = async () => {
-    setLoading(true);
+    setAction("list");
     setError("");
     try {
       const response = await fetch("/api/skills/reading", { method: "GET" });
@@ -64,15 +69,18 @@ export default function ReadingSkillsDebugPage() {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "加载工具列表失败");
     } finally {
-      setLoading(false);
+      setAction(null);
     }
   };
 
   const runTool = async () => {
-    setLoading(true);
+    setAction("call");
+    setResponseText("");
     setError("");
     try {
       const args = JSON.parse(argsText);
+      if (!args || typeof args !== "object" || Array.isArray(args))
+        throw new Error("请输入 JSON 对象");
       const payload = {
         jsonrpc: "2.0",
         id: Date.now(),
@@ -89,28 +97,40 @@ export default function ReadingSkillsDebugPage() {
       });
       const data = await response.json();
       setResponseText(safeFormat(data));
+      if (!response.ok || data.error) setError(data.error?.message || "调用失败，请查看响应结果。");
     } catch (runError) {
       setError(runError instanceof Error ? runError.message : "调用失败");
     } finally {
-      setLoading(false);
+      setAction(null);
     }
   };
 
   const copyCurl = async () => {
-    const curl = [
-      "curl -X POST http://localhost:3000/api/skills/reading \\",
-      "  -H 'Content-Type: application/json' \\",
-      "  -d '{",
-      '    "jsonrpc": "2.0",',
-      '    "id": 1,',
-      '    "method": "tools/call",',
-      '    "params": {',
-      `      "name": "${toolName}",`,
-      `      "arguments": ${argsText.replace(/\n/g, " ")}`,
-      "    }",
-      "  }'",
-    ].join("\n");
-    await navigator.clipboard.writeText(curl);
+    setError("");
+    try {
+      const args = JSON.parse(argsText);
+      if (!args || typeof args !== "object" || Array.isArray(args))
+        throw new Error("请输入 JSON 对象");
+      const body = safeFormat({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: toolName, arguments: args },
+      });
+      const curl = [
+        "curl -X POST " + window.location.origin + "/api/skills/reading",
+        "-H 'Content-Type: application/json'",
+        "--data-raw '" + body.replaceAll("'", "'\\''") + "'",
+      ].join(" ");
+      await navigator.clipboard.writeText(curl);
+      setCopied(true);
+    } catch (error) {
+      setError(
+        error instanceof SyntaxError
+          ? "JSON 格式有误，请检查参数。"
+          : "复制失败，请检查参数与剪贴板权限。",
+      );
+    }
   };
 
   return (
@@ -152,15 +172,21 @@ export default function ReadingSkillsDebugPage() {
               <Label htmlFor="toolArgs">参数（JSON）</Label>
               <Textarea
                 id="toolArgs"
-                className="min-h-[220px] font-mono text-xs"
+                className="min-h-[170px] bg-muted/40 p-4 font-mono leading-6 shadow-none sm:min-h-[220px]"
                 value={argsText}
-                onChange={event => setArgsText(event.target.value)}
+                disabled={loading}
+                onChange={event => {
+                  setArgsText(event.target.value);
+                  setCopied(false);
+                  setResponseText("");
+                  setError("");
+                }}
               />
             </div>
 
             <div className="flex flex-wrap gap-2">
               <Button onClick={runTool} disabled={loading} className="gap-2">
-                {loading ? (
+                {action === "call" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <PlayCircle className="h-4 w-4" />
@@ -169,10 +195,10 @@ export default function ReadingSkillsDebugPage() {
               </Button>
               <Button variant="outline" onClick={copyCurl} disabled={loading} className="gap-2">
                 <Copy className="h-4 w-4" />
-                复制 cURL
+                {copied ? "已复制" : "复制 cURL"}
               </Button>
               <Button variant="ghost" onClick={loadTools} disabled={loading}>
-                读取 tools/list
+                {action === "list" ? "正在读取…" : "读取工具清单"}
               </Button>
             </div>
             {error ? (
@@ -191,14 +217,22 @@ export default function ReadingSkillsDebugPage() {
           <CardContent className="space-y-4 px-0">
             <div className="space-y-2">
               <Label>tools/list</Label>
-              <pre className="max-h-[180px] overflow-auto rounded-md border bg-muted/30 p-3 text-xs">
-                {toolList || "点击“读取 tools/list”查看工具清单"}
+              <pre
+                tabIndex={0}
+                aria-label="工具清单"
+                className="max-h-[180px] overflow-auto rounded-md border bg-muted/30 p-3 text-xs"
+              >
+                {toolList || "点击“读取工具清单”查看可用工具"}
               </pre>
             </div>
 
             <div className="space-y-2">
               <Label>tools/call</Label>
-              <pre className="max-h-[280px] overflow-auto rounded-md border bg-muted/30 p-3 text-xs">
+              <pre
+                tabIndex={0}
+                aria-label="工具调用结果"
+                className="max-h-[280px] overflow-auto rounded-md border bg-muted/30 p-3 text-xs"
+              >
                 {responseText || "点击“调用工具”查看结构化响应"}
               </pre>
             </div>

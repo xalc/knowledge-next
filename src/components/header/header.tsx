@@ -43,12 +43,12 @@ export default function Header() {
   });
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-md">
-      <div className="site-width flex h-[71px] items-center justify-between gap-4">
+      <div className="site-width flex h-[71px] items-center justify-between gap-4 max-[360px]:gap-2">
         <Link
           href="/"
-          className="flex items-center gap-2 text-[23px] font-bold tracking-[-0.045em]"
+          className="flex items-center gap-2 text-[23px] font-bold tracking-[-0.045em] max-[360px]:gap-1 max-[360px]:text-xl"
         >
-          <HeaderLogo />
+          <HeaderLogo className="max-[360px]:w-8" />
           HunterX
         </Link>
         <nav className="hidden items-center md:flex md:gap-6 lg:gap-9" aria-label="主导航">

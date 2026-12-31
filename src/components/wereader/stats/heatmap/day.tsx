@@ -1,3 +1,4 @@
+import { readingDate } from "@/lib/wereader/calendar";
 import { useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ReadingSummaryType } from "@/types/reading-summary";
@@ -13,6 +14,7 @@ export type HeatmapProps = {
 export const weekDayLabels = ["日", "一", "二", "三", "四", "五", "六"];
 
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   month: "long",
   day: "numeric",
   weekday: "long",
@@ -44,7 +46,7 @@ export function Day({
       <TooltipTrigger asChild>
         <button
           aria-label={label}
-          tabIndex={date.getDate() === 1 ? 0 : -1}
+          tabIndex={readingDate(timestamp).date() === 1 ? 0 : -1}
           className={cn(
             "aspect-square hover:ring-1 hover:ring-foreground hover:ring-offset-1 hover:ring-offset-background",
             getGridCellClasses(level),

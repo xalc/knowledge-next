@@ -2,13 +2,14 @@
 import { useEditor, EditorContent } from "@tiptap/react";
 import { extensions } from "@/components/tiptap/extension";
 import { BlogCover } from "./blog-cover";
-import { getIllustration } from "./illustrations";
+import { getPostCover } from "./illustrations";
 import { Button } from "@/components/ui/button";
-import { useContext, useRef, useState } from "react";
+import { useContext, useRef, useState, useLayoutEffect } from "react";
 import { UserContext } from "@/context/UserContext";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import Link from "next/link";
 import { TagMerger } from "@/lib/utils/tag-merger";
+import { shouldFocusAfterNavigation } from "@/lib/utils/navigation-focus";
 import { BlogMetaForm } from "./blog-meta-form";
 import BlogMetaPopup from "./blog-meta-popup";
 import { clsx } from "clsx";
@@ -38,6 +39,7 @@ import {
 const BlogEditor = ({ post }) => {
   const user = useContext(UserContext);
   const [items, setItems] = useState([]);
+  const [expanded, setExpanded] = useState(false);
   const [editable, setEditable] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -47,14 +49,16 @@ const BlogEditor = ({ post }) => {
   const { toast } = useToast();
   const draftKey = `draft:${post.slug}`;
   const savedContentRef = useRef(post.postcontent.content);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cover = getPostCover(post.slug, post.cover);
   const createdAt = post.createdAt instanceof Date ? post.createdAt : new Date(post.createdAt);
   const updatedAt = post.updatedAt instanceof Date ? post.updatedAt : new Date(post.updatedAt);
   const createdDateLabel = Number.isNaN(createdAt.getTime())
     ? "—"
-    : createdAt.toLocaleDateString("zh-CN");
+    : createdAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
   const updatedDateLabel = Number.isNaN(updatedAt.getTime())
     ? "—"
-    : updatedAt.toLocaleDateString("zh-CN");
+    : updatedAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
 
   // 防抖保存草稿到 localStorage
   const saveDraft = useDebouncedCallback((json: object) => {
@@ -62,6 +66,8 @@ const BlogEditor = ({ post }) => {
   }, 1000);
 
   const handleEditorUpdate = ({ editor }) => {
+    // Tiptap also updates heading IDs while generating a read-only table of contents.
+    if (!editor.isEditable) return;
     const json = editor.getJSON();
     const dirty = JSON.stringify(json) !== JSON.stringify(savedContentRef.current);
     setIsDirty(dirty);
@@ -95,25 +101,23 @@ const BlogEditor = ({ post }) => {
   });
 
   const editContent = () => {
-    setEditable(e => {
-      if (!e) {
-        // 进入编辑模式：检查是否有草稿
-        const draftRaw = localStorage.getItem(draftKey);
-        if (draftRaw) {
-          try {
-            const { content } = JSON.parse(draftRaw);
-            setPendingDraft(content);
-            setShowDraftRestore(true);
-          } catch {
-            // 草稿解析失败，忽略
-          }
+    if (!editable) {
+      if (!isDirty) savedContentRef.current = editor.getJSON();
+      const draftRaw = localStorage.getItem(draftKey);
+      if (draftRaw) {
+        try {
+          const { content } = JSON.parse(draftRaw);
+          setPendingDraft(content);
+          setShowDraftRestore(true);
+        } catch {
+          // Ignore malformed local drafts.
         }
-      } else {
-        // 退出编辑模式：如果有未保存改动，保留草稿
       }
-      editor.setEditable(!e);
-      return !e;
-    });
+    } else {
+      saveDraft.flush();
+    }
+    editor.setEditable(!editable, false);
+    setEditable(!editable);
   };
 
   const restoreDraft = () => {
@@ -131,6 +135,7 @@ const BlogEditor = ({ post }) => {
   };
 
   const handleSaved = () => {
+    saveDraft.cancel();
     localStorage.removeItem(draftKey);
     if (editor) {
       savedContentRef.current = editor.getJSON();
@@ -156,38 +161,64 @@ const BlogEditor = ({ post }) => {
     }
   };
 
-  if (!editor) {
-    return null;
-  }
+  // A list and its detail share the same layout. Avoid inheriting the list offset.
+  useLayoutEffect(() => {
+    if (!window.location.hash && window.scrollY > 0) window.scrollTo({ top: 0 });
+    if (shouldFocusAfterNavigation(window.location.pathname)) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [post.slug]);
+
+  const words = editor?.storage.characterCount.words();
   return (
-    <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_14rem] xl:gap-20">
+    <div className="grid grid-cols-1 gap-12 xl:gap-20 lg:[&:has(aside)]:grid-cols-[minmax(0,1fr)_14rem]">
       <article className="min-w-0 max-w-[48rem] space-y-4 [overflow-wrap:anywhere]">
         <header className="mb-6 space-y-4 border-b pb-7">
-          <h1 className="page-title text-balance">{post.title}</h1>
+          <h1 ref={headingRef} className="page-title text-balance" tabIndex={-1}>
+            {post.title}
+          </h1>
           {post.description && (
-            <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-              {post.description}
-            </p>
+            <div className="text-base leading-relaxed text-muted-foreground sm:text-lg">
+              <p
+                id="article-description"
+                className={clsx(post.description.length > 180 && !expanded && "line-clamp-4")}
+              >
+                {post.description}
+              </p>
+              {post.description.length > 180 && (
+                <button
+                  type="button"
+                  className="mt-1 min-h-10 text-sm text-brand hover:underline"
+                  aria-controls="article-description"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(value => !value)}
+                >
+                  {expanded ? "收起摘要" : "展开摘要"}
+                </button>
+              )}
+            </div>
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] tabular-nums text-muted-foreground sm:text-sm">
             <span>发布于 {createdDateLabel}</span>
             {createdDateLabel !== updatedDateLabel && <span>更新于 {updatedDateLabel}</span>}
-            <span>{editor.storage.characterCount.words()} 字</span>
-            <span>
-              约 {Math.max(1, Math.round(editor.storage.characterCount.words() / 200))} 分钟阅读
-            </span>
+            {editor && (
+              <>
+                <span>{words} 字</span>
+                <span>约 {Math.max(1, Math.round(words / 200))} 分钟阅读</span>
+              </>
+            )}
             {post.metadata?.tags?.map((tag: string) => (
               <Link
                 key={tag}
                 href={{ pathname: "/blogs", query: { tag: TagMerger.getNormalizedTagName(tag) } }}
-                className="text-brand hover:underline"
+                className="-mx-2 -my-1 inline-flex min-h-8 items-center rounded-md px-2 py-1 text-brand transition-colors hover:bg-brand/10 focus-visible:-outline-offset-2"
               >
                 #{tag}
               </Link>
             ))}
           </div>
         </header>
-        {user && (
+        {editor && user && (
           <div className="flex flex-wrap items-center gap-2">
             <TooltipProvider>
               <Tooltip>
@@ -258,14 +289,29 @@ const BlogEditor = ({ post }) => {
           </>
         )}
 
-        {post.cover && (
+        {items.length > 0 && !editable && (
+          <details className="rounded-lg bg-muted px-4 lg:hidden">
+            <summary className="cursor-pointer rounded-lg py-3 text-sm font-medium focus-visible:-outline-offset-2">
+              文章目录
+            </summary>
+            <ToC editor={editor} items={items} compact />
+          </details>
+        )}
+
+        {cover && (
           <BlogCover
-            src={post.cover}
-            placeholder={getIllustration(post.slug)}
+            src={cover}
             className="aspect-[2/1]"
             sizes="(max-width: 860px) 90vw, 768px"
             priority
+            fallbackTitle={post.title}
+            fallbackLarge
           />
+        )}
+        {!editor && (
+          <div role="status" className="py-8 text-sm text-muted-foreground">
+            正在加载正文…
+          </div>
         )}
         <EditorContent
           editor={editor}

@@ -12,7 +12,7 @@ export default function UILayout({ children }: { children: React.ReactNode }) {
         跳至正文
       </a>
       <Header />
-      <main className="min-w-0 flex-1" id="main">
+      <main className="min-w-0 flex-1 outline-none" id="main" tabIndex={-1}>
         <RouteTransition>{children}</RouteTransition>
       </main>
       <footer className="border-t text-sm text-muted-foreground">

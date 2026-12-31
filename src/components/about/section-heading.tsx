@@ -20,7 +20,7 @@ export function SectionHeading({
       </h2>
       <Link
         href={href}
-        className="group flex items-center gap-1.5 py-1 text-sm text-muted-foreground transition-colors hover:text-brand"
+        className="group -my-2 -mr-2 inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-brand"
       >
         {label}
         <ArrowRight

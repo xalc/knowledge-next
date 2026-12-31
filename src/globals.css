@@ -3,8 +3,10 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  :root,
+  .light {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei",
+      "Noto Sans CJK SC", sans-serif;
     --font-serif: Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", SimSun, serif;
     --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     --background: 45 25% 98%;
@@ -84,6 +86,12 @@
     --chart-5: 27 87% 67%;
   }
 
+  .zinc-dark,
+  .rose-dark,
+  .yellow-dark {
+    color-scheme: dark;
+    --brand: 16 93% 65%;
+  }
   .zinc-dark {
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;
@@ -246,13 +254,20 @@
   html {
     scroll-padding-top: 5.5rem;
   }
-  ::selection { background-color: hsl(var(--brand) / .2); }
-  :focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 4px; }
+  ::selection {
+    background-color: hsl(var(--brand) / 0.2);
+  }
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 4px;
+  }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: .01ms !important;
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: .01ms !important;
+      transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
   }
@@ -277,7 +292,7 @@
   .page-title {
     font-size: clamp(1.875rem, 4vw, 2.625rem);
     font-weight: 650;
-    letter-spacing: -.035em;
+    letter-spacing: -0.035em;
     line-height: 1.25;
   }
 }

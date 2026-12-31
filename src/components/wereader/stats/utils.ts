@@ -1,53 +1,33 @@
-import moment from "moment";
 import clsx from "clsx";
-import "moment/locale/zh-cn";
-moment.locale("zh-cn");
-export const getDayofYear = (year: number) => (moment(String(year)).isLeapYear() ? 366 : 365);
-export const getWeeksOfYear = (year: number) => {
-  const startDate = moment(String(year)).startOf("year");
-  const dayOfyear = getDayofYear(year);
-  const weeks = [];
-  let currentWeek = [];
-  let currentDate = startDate;
-  const firstDayOfWeek = currentDate.day();
-  for (let i = 0; i < firstDayOfWeek; i++) {
-    currentWeek.push(null);
-  }
-  for (let i = 0; i < dayOfyear; i++) {
-    if (currentWeek.length === 7) {
-      weeks.push(currentWeek);
-      currentWeek = [];
-    }
-    currentWeek.push(currentDate);
-    currentDate = moment(currentDate).add(1, "days");
-  }
-  while (currentWeek.length < 7) {
-    currentWeek.push(null);
-  }
-  weeks.push(currentWeek);
-  return weeks;
-};
+import { readingYearStart } from "@/lib/wereader/calendar";
 
-export const groupDataByMonth = (year: number) => {
-  const Months = [];
-  for (let month = 0; month < 12; month++) {
-    const firstDayOfMonth = moment().year(year).month(month).startOf("month");
-    const lastDayOfMonth = moment().year(year).month(month).endOf("month");
-    const daysInMonth = [];
-    let currentDay = firstDayOfMonth;
-    let firstDayOfWeek = currentDay.day();
-    while (firstDayOfWeek > 0) {
-      daysInMonth.push(null);
-      firstDayOfWeek--;
-    }
-    while (currentDay.isBefore(lastDayOfMonth) || currentDay.isSame(lastDayOfMonth, "day")) {
-      daysInMonth.push(currentDay.format("YYYY-MM-DD"));
-      currentDay = currentDay.add(1, "days");
-    }
-    Months.push(daysInMonth);
-  }
-  return Months;
-};
+export function getWeeksOfYear(year: number) {
+  const start = readingYearStart(year);
+  const days = start.isLeapYear() ? 366 : 365;
+  const offset = start.day();
+  return Array.from({ length: Math.ceil((offset + days) / 7) }, (_, week) =>
+    Array.from({ length: 7 }, (_, weekday) => {
+      const index = week * 7 + weekday - offset;
+      return index < 0 || index >= days ? null : start.clone().add(index, "days");
+    }),
+  );
+}
+
+export function groupDataByMonth(year: number) {
+  return Array.from({ length: 12 }, (_, month) => {
+    const start = readingYearStart(year).month(month);
+    const offset = start.day();
+    return Array.from({ length: offset + start.daysInMonth() }, (_, index) =>
+      index < offset
+        ? null
+        : start
+            .clone()
+            .add(index - offset, "days")
+            .unix(),
+    );
+  });
+}
+
 export const getReadingLevel = (value: number, maxValue: number) => {
   const percentage = (value / maxValue) * 100;
   if (percentage === 0) return 0;
@@ -59,11 +39,6 @@ export const getReadingLevel = (value: number, maxValue: number) => {
   return 0;
 };
 
-export const getCurrentDayofYear = (currentYear: number) => {
-  if (currentYear === moment().year()) {
-    return moment().dayOfYear();
-  } else return getDayofYear(currentYear);
-};
 export const getReadingText = (level: number) => {
   return ["未阅读", "短时阅读", "适度阅读", "良好阅读", "深度阅读", "专注阅读"][level];
 };

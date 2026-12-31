@@ -7,6 +7,7 @@ import { ToolHeader } from "../tool-header";
 export const metadata = { title: "主题预览" };
 
 const colors = [
+  "brand",
   "background",
   "foreground",
   "primary",
@@ -28,9 +29,7 @@ const colors = [
 export default function ThemeChange() {
   return (
     <div className="site-width pb-16 pt-6 sm:pt-10">
-      <ToolHeader title="主题预览">
-        选择后立即应用到整个站点，选择「跟随系统」可恢复默认设置。
-      </ToolHeader>
+      <ToolHeader title="主题预览">选择配色后全站生效，浏览器会保留你的选择。</ToolHeader>
       <ThemeSwitcher />
       <section className="mt-10 border-t pt-7">
         <h2 className="mb-5 text-xl font-semibold">组件</h2>
@@ -53,7 +52,7 @@ export default function ThemeChange() {
                 className="size-8 shrink-0 rounded-md border"
                 style={{ backgroundColor: `hsl(var(--${color}))` }}
               />
-              <code>{color}</code>
+              <code className="break-all">{color}</code>
             </li>
           ))}
         </ul>

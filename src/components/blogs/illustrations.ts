@@ -9,3 +9,8 @@ export function getIllustration(slug: string) {
   const name = covers.get(slug);
   return name ? `/images/${name}.webp` : undefined;
 }
+
+// Saved covers always win; bundled illustrations are only a fallback for posts without one.
+export function getPostCover(slug: string, cover?: string | null) {
+  return cover || getIllustration(slug);
+}

@@ -1,75 +1,65 @@
 import Link from "next/link";
 import {
   ArrowUpRight,
-  BarChart3,
-  CalendarDays,
   ChevronRight,
-  Cuboid,
   LockKeyhole,
-  MessagesSquare,
   Palette,
   SquarePen,
   Terminal,
 } from "lucide-react";
 
-const groups = [
+import { ToolIllustration } from "./tool-illustration";
+
+const tools = [
   {
-    title: "常用工具",
-    items: [
-      {
-        title: "节假日日历",
-        description: "查询放假、调休和高速免费日期",
-        icon: CalendarDays,
-        href: "/utils/calendar",
-      },
-      {
-        title: "阅读统计",
-        description: "查看阅读时长、年度热力图和读书进度",
-        icon: BarChart3,
-        href: "/reading/stats",
-      },
-      {
-        title: "AI 助手",
-        description: "聊聊阅读计划、分析徽章或更新博客",
-        icon: MessagesSquare,
-        href: "/utils/skills",
-      },
-      {
-        title: "3D 时间轴",
-        description: "沿时间轴浏览个人经历",
-        icon: Cuboid,
-        href: "/utils/timeline",
-      },
-    ],
+    title: "节假日日历",
+    description: "查询放假、调休和高速免费日期",
+    art: "calendar",
+    href: "/utils/calendar",
   },
   {
-    title: "创作与管理",
-    items: [
-      {
-        title: "写博客",
-        description: "打开编辑器，开始写一篇新文章",
-        icon: SquarePen,
-        href: "/blogs/new",
-      },
-      {
-        title: "主题预览",
-        description: "切换配色，预览文字和组件样式",
-        icon: Palette,
-        href: "/utils/theme",
-      },
-      {
-        title: "阅读工具调试",
-        description: "查看工具清单，测试阅读数据查询",
-        icon: Terminal,
-        href: "/utils/skills-reading",
-      },
-      {
-        title: "管理后台",
-        description: "登录后同步微信读书数据",
-        icon: LockKeyhole,
-        href: "/dashboard",
-      },
-    ],
+    title: "阅读统计",
+    description: "查看阅读时长和年度热力图",
+    art: "reading",
+    href: "/reading/stats",
+  },
+  {
+    title: "AI 助手",
+    description: "聊聊阅读计划、分析徽章或更新博客",
+    art: "assistant",
+    href: "/utils/skills",
+  },
+  {
+    title: "3D 时间轴",
+    description: "回顾网站从构思到上线的过程",
+    art: "timeline",
+    href: "/utils/timeline",
+  },
+] as const;
+const management = [
+  {
+    title: "写博客",
+    description: "打开编辑器，开始写一篇新文章",
+    icon: SquarePen,
+    href: "/blogs/new",
+  },
+  {
+    title: "主题预览",
+    description: "切换配色，预览文字和组件样式",
+    icon: Palette,
+    href: "/utils/theme",
+  },
+  {
+    title: "阅读工具调试",
+    description: "查看工具清单，测试阅读数据查询",
+    icon: Terminal,
+    href: "/utils/skills-reading",
+  },
+  {
+    title: "管理后台",
+    description: "登录后同步微信读书数据",
+    icon: LockKeyhole,
+    href: "/dashboard",
   },
 ];
 
@@ -86,38 +76,47 @@ export default function NavigationPage() {
   return (
     <div className="site-width pb-16 pt-10 md:pt-16">
       <h1 className="page-title">工具箱</h1>
-      <div className="mt-10 grid gap-10 md:grid-cols-2 md:gap-14 lg:gap-24">
-        {groups.map(group => (
-          <section key={group.title}>
-            <h2 className="mb-4 text-xl font-semibold">{group.title}</h2>
-            <ul className="divide-y border-y">
-              {group.items.map(item => (
-                <li key={item.href}>
-                  <Link href={item.href} className="group flex items-center gap-4 py-5 sm:gap-5">
-                    <item.icon
-                      aria-hidden
-                      className="size-6 shrink-0 text-brand"
-                      strokeWidth={1.65}
-                    />
-                    <span className="flex-1">
-                      <span className="block text-[17px] font-semibold transition-colors group-hover:text-brand">
-                        {item.title}
-                      </span>
-                      <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-                        {item.description}
-                      </span>
-                    </span>
-                    <ChevronRight
-                      aria-hidden
-                      className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
+      <nav
+        aria-label="常用工具"
+        className="mt-6 grid gap-x-8 sm:mt-9 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        {tools.map(item => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="group flex items-center gap-4 border-b py-5 sm:flex-col sm:items-start sm:gap-3 sm:border-none sm:py-3"
+          >
+            <ToolIllustration name={item.art} />
+            <span className="min-w-0">
+              <span className="block text-lg font-semibold tracking-tight group-hover:text-brand sm:text-xl">
+                {item.title}
+              </span>
+              <span className="mt-1 block text-sm leading-6 text-muted-foreground sm:mt-2">
+                {item.description}
+              </span>
+            </span>
+          </Link>
         ))}
-      </div>
+      </nav>
+      <section className="mt-12 sm:mt-16">
+        <h2 className="text-xl font-semibold">创作与管理</h2>
+        <ul className="mt-5 grid border-t md:grid-cols-2 md:gap-x-16">
+          {management.map(item => (
+            <li key={item.href} className="border-b">
+              <Link href={item.href} className="group flex items-center gap-4 py-5">
+                <item.icon aria-hidden className="size-5 shrink-0 text-brand" />
+                <span className="flex-1">
+                  <span className="block font-semibold group-hover:text-brand">{item.title}</span>
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    {item.description}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
       <nav
         aria-label="站点导航"
         className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground"

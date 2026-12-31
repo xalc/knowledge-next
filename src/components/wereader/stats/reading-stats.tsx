@@ -1,19 +1,18 @@
 import type { ReadingSummaryType } from "@/types/reading-summary";
-import { getCurrentDayofYear } from "./utils";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   month: "long",
   day: "numeric",
 });
 
 export default function ReadingStats({
   summarys,
-  year,
+  days,
 }: {
   summarys: ReadingSummaryType[];
-  year: number;
+  days: number;
 }) {
-  const days = getCurrentDayofYear(year);
   const totalSeconds = summarys.reduce((sum, item) => sum + item.readingSeconds, 0);
   const daysRead = summarys.filter(summary => summary.readingSeconds > 0).length;
   const longest = summarys.reduce(
@@ -32,13 +31,13 @@ export default function ReadingStats({
       label: "累计阅读",
       value: daysRead,
       unit: "天",
-      subtitle: `活跃率 ${((daysRead / days) * 100).toFixed(1)}%`,
+      subtitle: days ? `活跃率 ${((daysRead / days) * 100).toFixed(1)}%` : "暂无记录",
     },
     {
       label: "平均每日阅读",
-      value: Math.round(totalSeconds / days / 60),
+      value: days ? Math.round(totalSeconds / days / 60) : "—",
       unit: "分钟",
-      subtitle: "按自然日计算",
+      subtitle: `按 ${days} 个自然日计算`,
     },
     {
       label: "单日最长阅读",

@@ -1,6 +1,6 @@
 import BlogEditor from "@/components/blogs/blog-editor";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { Suspense } from "react";
+import { BackToBlogs } from "@/components/blogs/back-to-blogs";
 
 import { getPost, getPosts } from "@/lib/blogs/blogs";
 import { Metadata } from "next";
@@ -69,14 +69,10 @@ export default async function BlogPage({ params }: { params: Promise<{ slug: str
   }
 
   return (
-    <div className="site-width pb-20 pt-8 md:pt-12 [&:not(:has(aside))]:max-w-[48rem]">
-      <Link
-        className="mb-6 inline-flex h-10 items-center gap-2 text-sm text-muted-foreground hover:text-brand"
-        href="/blogs"
-      >
-        <ArrowLeft aria-hidden className="h-4 w-4" />
-        返回博客
-      </Link>
+    <div className="site-width max-w-[48rem] pb-20 pt-5 md:pt-10 lg:[&:has(aside)]:max-w-none">
+      <Suspense fallback={<div className="mb-6 h-10" />}>
+        <BackToBlogs slug={post.slug} />
+      </Suspense>
       <BlogEditor post={post} />
     </div>
   );

@@ -1,6 +1,6 @@
 import { getRecentPosts } from "@/lib/blogs/blogs";
-import { BlogCover } from "./blog-cover";
-import { getIllustration } from "./illustrations";
+import { BlogCover, BlogCoverFallback } from "./blog-cover";
+import { getPostCover } from "./illustrations";
 import Link from "next/link";
 import { NotebookPen } from "lucide-react";
 import { SectionHeading } from "../about/section-heading";
@@ -19,20 +19,26 @@ export default async function RecentPosts() {
       <SectionHeading icon={NotebookPen} title="最新文章" label="全部文章" href="/blogs" />
       <ul className="divide-y">
         {posts.map(post => {
-          const cover = getIllustration(post.slug) ?? post.cover;
+          const cover = getPostCover(post.slug, post.cover);
           return (
             <li key={post.slug}>
               <Link
                 href={"/blogs/" + post.slug}
-                className="group flex items-center gap-4 py-5 sm:gap-6 sm:py-6"
+                className="group flex items-center gap-4 rounded-lg py-5 sm:gap-6 sm:py-6"
               >
-                {cover && (
-                  <BlogCover
-                    src={cover}
-                    className="aspect-[5/4] w-[28%] shrink-0 sm:aspect-[1.6] sm:w-[26%]"
-                    sizes="(max-width: 640px) 28vw, 180px"
-                  />
-                )}
+                <div className="relative aspect-square w-[26%] shrink-0 overflow-hidden rounded-lg bg-muted sm:aspect-[3/2]">
+                  {cover ? (
+                    <BlogCover
+                      key={cover}
+                      src={cover}
+                      className="h-full w-full"
+                      sizes="(max-width: 640px) 26vw, 180px"
+                      fallbackTitle={post.title}
+                    />
+                  ) : (
+                    <BlogCoverFallback title={post.title} />
+                  )}
+                </div>
                 <div className="min-w-0">
                   <div className="mb-2 flex items-center gap-2.5 text-[13px] text-muted-foreground">
                     <time
@@ -48,7 +54,7 @@ export default async function RecentPosts() {
                       </>
                     )}
                   </div>
-                  <h3 className="line-clamp-2 text-lg font-semibold leading-snug tracking-tight transition-colors group-hover:text-brand sm:text-[21px]">
+                  <h3 className="line-clamp-2 text-balance text-lg font-semibold leading-snug tracking-tight transition-colors group-hover:text-brand group-active:text-brand sm:text-[21px]">
                     {post.title}
                   </h3>
                   {post.description && (

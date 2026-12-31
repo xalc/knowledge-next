@@ -14,7 +14,7 @@ export function HeroSection() {
         <p className="mt-5 text-base leading-[1.9] text-foreground/75 sm:text-lg sm:leading-[1.9]">
           一名热爱阅读与写作的全栈开发者。
           <br />
-          在这里，记录技术探索、读书笔记和生活日常。
+          记录技术探索、读书笔记和日常。
         </p>
         <div className="mt-7 flex items-center gap-2 sm:mt-8">
           <Link

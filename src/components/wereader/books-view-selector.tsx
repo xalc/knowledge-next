@@ -72,7 +72,7 @@ export default function BooksSelector({
             onChange={event => setQuery(event.target.value)}
             aria-label="搜索书名或作者"
             placeholder="书名或作者"
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
           />
         </label>
         <Select value={sort} onValueChange={setSort}>

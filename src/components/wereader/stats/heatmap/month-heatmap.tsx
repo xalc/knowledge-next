@@ -1,10 +1,11 @@
+import { readingDate } from "@/lib/wereader/calendar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { groupDataByMonth } from "../utils";
 import { Day, type HeatmapProps, weekDayLabels } from "./day";
 
 export default function MonthHeatmap({ summarys, year, lastSyncTime }: HeatmapProps) {
-  const today = new Date();
-  const count = year === today.getFullYear() ? today.getMonth() + 1 : 12;
+  const end = readingDate(lastSyncTime);
+  const count = end.year() < year ? 0 : end.month() + 1;
   const months = groupDataByMonth(year).slice(0, count);
   const maxSeconds = summarys.reduce((max, item) => Math.max(max, item.readingSeconds), 0);
   const seconds = new Map(summarys.map(item => [Number(item.id), item.readingSeconds]));
@@ -20,9 +21,8 @@ export default function MonthHeatmap({ summarys, year, lastSyncTime }: HeatmapPr
                 {day}
               </div>
             ))}
-            {month.map((day, dayIndex) => {
-              if (!day) return <div key={dayIndex} className="aspect-square" />;
-              const timestamp = new Date(day + "T00:00:00").getTime() / 1000;
+            {month.map((timestamp, dayIndex) => {
+              if (!timestamp) return <div key={dayIndex} className="aspect-square" />;
               return (
                 <Day
                   key={timestamp}

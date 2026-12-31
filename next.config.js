@@ -37,7 +37,7 @@ const nextConfig = {
       },
       {
         protocol: "https",
-        hostname: "wdi971y1e0f2loaa.public.blob.vercel-storage.com",
+        hostname: process.env.BLOG_BLOB_HOST || "wdi971y1e0f2loaa.public.blob.vercel-storage.com",
         port: "",
         pathname: "/tt_images/**",
         search: "",

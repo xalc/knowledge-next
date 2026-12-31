@@ -237,10 +237,6 @@
     font-family: var(--font-sans);
   }
 }
-@layer components {
-  @import "@/components/tiptap/css/index.css";
-}
-
 @layer utilities {
   .font-literary {
     font-family: var(--font-serif);

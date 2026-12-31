@@ -1,22 +1,11 @@
-import BlogEditor from "@/components/blogs/blog-editor";
 import { Suspense } from "react";
-import { BackToBlogs } from "@/components/blogs/back-to-blogs";
-
-import { getPost, getPosts } from "@/lib/blogs/blogs";
-import { Metadata } from "next";
+import ArticleSkeleton from "@/components/blogs/article-skeleton";
+import BlogEditor from "@/components/blogs/blog-editor";
+import { getAdjacentPosts, getPost } from "@/lib/blogs/blogs";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-export const revalidate = 60;
-export const dynamicParams = true;
-
-export async function generateStaticParams() {
-  const posts = await getPosts();
-
-  return posts.map(post => ({
-    slug: post.slug,
-  }));
-}
-
+// The root layout reads session cookies. Cache article data, not the personalized HTML.
 export async function generateMetadata({
   params,
 }: {
@@ -41,16 +30,19 @@ export async function generateMetadata({
   return {
     title: post.title,
     description: post.description,
+    alternates: { canonical: `/blogs/${slug}` },
     keywords: tags,
     openGraph: {
       title: post.title,
       description: post.description,
       type: "article",
+      url: `/blogs/${slug}`,
       ...(hasValidCreatedAt && { publishedTime: createdAt.toISOString() }),
       ...(hasValidUpdatedAt && { modifiedTime: updatedAt.toISOString() }),
       ...(tags.length > 0 && { tags }),
       ...(post.cover && { images: [{ url: post.cover }] }),
     },
+    robots: { index: true, follow: true },
     twitter: {
       card: post.cover ? "summary_large_image" : "summary",
       title: post.title,
@@ -69,11 +61,13 @@ export default async function BlogPage({ params }: { params: Promise<{ slug: str
   }
 
   return (
-    <div className="site-width max-w-[48rem] pb-20 pt-5 md:pt-10 lg:[&:has(aside)]:max-w-none">
-      <Suspense fallback={<div className="mb-6 h-10" />}>
-        <BackToBlogs slug={post.slug} />
-      </Suspense>
-      <BlogEditor post={post} />
-    </div>
+    <Suspense fallback={<ArticleSkeleton />}>
+      <Article post={post} />
+    </Suspense>
   );
+}
+
+async function Article({ post }: { post: NonNullable<Awaited<ReturnType<typeof getPost>>> }) {
+  const adjacentPosts = await getAdjacentPosts(post.slug);
+  return <BlogEditor post={post} {...adjacentPosts} />;
 }

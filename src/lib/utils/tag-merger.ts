@@ -14,6 +14,21 @@ export class TagMerger {
     Life: ["生活", "lifestyle", "日常"],
   };
 
+  static getDisplayName(tag: string): string {
+    switch (tag) {
+      case "Thoughts":
+        return "思考";
+      case "Life":
+        return "生活";
+      case "Frontend":
+        return "前端";
+      case "Nextjs":
+        return "Next.js";
+      default:
+        return tag;
+    }
+  }
+
   // 合并相似标签
   static mergeSimilarTags(tags: Tag[]): Tag[] {
     const mergedTags = new Map<string, number>();
@@ -41,7 +56,10 @@ export class TagMerger {
   static getNormalizedTagName(tagName: string): string {
     // 检查是否在同义词表中
     for (const [primary, alternatives] of Object.entries(this.synonyms)) {
-      if (alternatives.includes(tagName.toLowerCase()) || alternatives.includes(tagName)) {
+      if (
+        primary.toLowerCase() === tagName.toLowerCase() ||
+        alternatives.some(alias => alias.toLowerCase() === tagName.toLowerCase())
+      ) {
         return primary;
       }
     }

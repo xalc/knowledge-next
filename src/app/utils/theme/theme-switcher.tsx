@@ -1,77 +1,73 @@
 "use client";
+import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
-import { Button } from "@/components/ui/button";
+import { Check, Monitor } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const choices = [
+  ["light", "浅色"],
+  ["zinc", "浅锌灰"],
+  ["rose", "浅玫瑰"],
+  ["yellow", "浅金黄"],
+  ["dark", "深色"],
+  ["zinc-dark", "深锌灰"],
+  ["rose-dark", "深玫瑰"],
+  ["yellow-dark", "深金黄"],
+];
 
 export default function ThemeSwitcher() {
-  const { setTheme, themes, theme } = useTheme();
-  const getClassName = (t: string) => {
-    switch (t) {
-      case "light":
-        return "bg-violet-600";
-      case "dark":
-        return "bg-violet-500";
-      case "zinc":
-        return "bg-zinc-500";
-      case "zinc-dark":
-        return "bg-zinc-600";
-      case "rose":
-        return "bg-rose-500";
-      case "rose-dark":
-        return "bg-rose-600";
-      case "yellow":
-        return "bg-yellow-500";
-      case "yellow-dark":
-        return "bg-yellow-600";
-      default:
-        return "bg-primary";
-    }
-  };
+  const { setTheme, theme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const active = mounted ? theme : null;
   return (
-    <div className="mx-10">
-      <p className="text-primary"> current theme {theme}</p>
-      <div className="mx-8 flex flex-auto flex-wrap gap-8">
-        {themes.map((t, i) => {
-          return (
-            <Button
-              key={t + i}
-              variant="default"
-              className={getClassName(t)}
-              onClick={() => setTheme(t)}
+    <section aria-label="切换主题">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">配色</h2>
+        <button
+          type="button"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm hover:bg-muted aria-pressed:bg-muted"
+          aria-pressed={active === "system"}
+          onClick={() => setTheme("system")}
+        >
+          <Monitor aria-hidden className="size-4" />
+          跟随系统
+          {active === "system" && <Check className="size-4" aria-hidden />}
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 sm:gap-6">
+        {choices.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className="group rounded-lg text-left"
+            aria-pressed={active === value}
+            onClick={() => setTheme(value)}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "flex items-center justify-between gap-3 rounded-lg border bg-background px-4 py-4 text-foreground sm:px-5 sm:py-6",
+                value,
+                active === value
+                  ? "outline outline-2 outline-offset-2 outline-current"
+                  : "group-hover:border-current",
+              )}
             >
-              {t}
-            </Button>
-          );
-        })}
+              <span className="font-serif text-2xl font-bold sm:text-3xl">Aa</span>
+              <span className="flex min-w-0 flex-1 flex-col gap-2">
+                <span className="h-1.5 w-4/5 rounded bg-foreground" />
+                <span className="h-1.5 rounded bg-muted-foreground/50" />
+                <span className="mt-1 h-3 w-1/2 rounded-sm bg-primary" />
+              </span>
+            </span>
+            <span className="mt-2 flex h-6 items-center justify-between text-sm font-medium">
+              {label}
+              {active === value && <Check aria-hidden className="size-4 text-brand" />}
+            </span>
+          </button>
+        ))}
       </div>
-      <p className="text-primary"> text-primary</p>
-      <p className="text-primary-foreground"> text-primary-foreground</p>
-      <p className="text-secondary"> text-secondary</p>
-      <p className="text-secondary-foreground"> text-secondary-foreground</p>
-      <p className="text-muted"> text-muted</p>
-      <p className="text-muted-foreground"> text-muted-foreground</p>
-      <p className="text-destructive"> text-destructive</p>
-      <p className="text-destructive-foreground"> text-destructive-foreground</p>
-      <p className="text-accent"> text-accent</p>
-      <p className="text-accent-foreground"> text-accent-foreground</p>
-      <p className="text-card"> text-card</p>
-      <p className="text-card-foreground"> text-card-foreground</p>
-
-      <div className="my-8">
-        <p className="text-3xl text-foreground"> 尽量使用如下几种</p>
-        <p className="text-foreground"> text-foreground</p>
-        <p className="text-muted-foreground"> text-muted-foreground</p>
-        <p className="text-accent-foreground"> text-accent-foreground</p>
-      </div>
-      <div className="flex gap-5">
-        <div className="h-10 w-10 border-4 border-border bg-background"></div>
-        <div className="h-10 w-10 border-4 border-border bg-foreground"></div>
-        <div className="h-10 w-10 border-4 border-border bg-primary"></div>
-        <div className="h-10 w-10 border-4 border-border bg-primary-foreground"></div>
-        <div className="h-10 w-10 border-4 border-border bg-secondary"></div>
-        <div className="h-10 w-10 border-4 border-border bg-secondary-foreground"></div>
-        <div className="h-10 w-10 border-4 border-border bg-primary"></div>
-        <div className="h-10 w-10 border-4 border-border bg-ring"></div>
-      </div>
-    </div>
+    </section>
   );
 }

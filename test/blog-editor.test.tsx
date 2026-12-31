@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { JSONContent } from "@tiptap/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { UserContext } from "@/context/UserContext";
 import BlogEditor from "@/components/blogs/blog-editor";
+import { markNavigationTarget } from "@/lib/utils/navigation-focus";
 
 // Mock next/navigation
 vi.mock("next/navigation", () => ({
@@ -61,7 +63,7 @@ const mockPost = {
   createdAt: new Date("2024-01-01"),
   updatedAt: new Date("2024-01-01"),
   metadata: { tags: ["test"], author: "me", date: "2024-01-01" },
-  postcontent: { content: { type: "doc", content: [{ type: "paragraph" }] } },
+  postcontent: { content: { type: "doc", content: [{ type: "paragraph" }] } as JSONContent },
 };
 
 function renderEditor(overrides: Partial<typeof mockPost> = {}) {
@@ -76,6 +78,28 @@ function renderEditor(overrides: Partial<typeof mockPost> = {}) {
 describe("BlogEditor draft autosave", () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it("opening a post with headings and toggling edit mode preserves an existing draft", async () => {
+    const draft = JSON.stringify({ content: { type: "doc", content: [{ type: "paragraph" }] } });
+    localStorage.setItem("draft:test-slug", draft);
+    const { container } = renderEditor({
+      postcontent: {
+        content: {
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "章节" }] },
+          ],
+        },
+      },
+    });
+    await waitFor(() => expect(container.querySelector("[data-toc-id]")).toBeTruthy());
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1100));
+    });
+    expect(localStorage.getItem("draft:test-slug")).toBe(draft);
+    await userEvent.click(screen.getByText("编辑"));
+    expect(screen.getByText("检测到未保存的草稿")).toBeInTheDocument();
   });
 
   it("renders the editor with post title", () => {
@@ -138,10 +162,57 @@ describe("BlogEditor draft autosave", () => {
     renderEditor();
     // Enter edit mode
     await userEvent.click(screen.getByText("编辑"));
+    await userEvent.click(screen.getByText("恢复草稿"));
     // Click the mocked save button
     const saveBtn = screen.getByTestId("save-btn");
     await userEvent.click(saveBtn);
     // Draft should be cleared
     expect(localStorage.getItem(draftKey)).toBeNull();
+  });
+});
+
+describe("BlogEditor 路由切换焦点与封面优先级", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    document.querySelectorAll("[data-test-header]").forEach(el => el.remove());
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+
+  it("用户已把焦点移到页头时，文章标题挂载后不抢焦点", () => {
+    window.history.replaceState(null, "", "/blogs/test-slug");
+    markNavigationTarget("/blogs/test-slug");
+    const headerButton = document.createElement("button");
+    headerButton.dataset.testHeader = "";
+    document.body.appendChild(headerButton);
+    headerButton.focus();
+
+    renderEditor();
+    expect(screen.getByRole("heading", { level: 1, name: "Test Post" })).toBeInTheDocument();
+    expect(headerButton).toHaveFocus();
+  });
+
+  it("焦点未被移走时，文章标题正常获得焦点", () => {
+    window.history.replaceState(null, "", "/blogs/test-slug");
+    markNavigationTarget("/blogs/test-slug");
+
+    renderEditor();
+    expect(screen.getByRole("heading", { level: 1, name: "Test Post" })).toHaveFocus();
+  });
+
+  it("详情优先使用保存的自定义封面", async () => {
+    window.history.replaceState(null, "", "/blogs/2025-4-20");
+    const { container } = renderEditor({
+      slug: "2025-4-20",
+      cover: "https://example.com/saved.jpg",
+    });
+    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("saved");
+  });
+
+  it("没有保存封面时回退到内置插画", async () => {
+    window.history.replaceState(null, "", "/blogs/2025-4-20");
+    const { container } = renderEditor({ slug: "2025-4-20", cover: null });
+    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("lake.webp");
   });
 });

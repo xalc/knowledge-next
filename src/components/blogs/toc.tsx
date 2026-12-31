@@ -1,72 +1,51 @@
 import { TextSelection } from "@tiptap/pm/state";
-import clsx from "clsx";
-export const ToCItem = ({ item, onItemClick }) => {
-  return (
-    <div
-      className={clsx("block text-muted-foreground transition-colors hover:text-foreground", "", {
-        "bg-primary/20": item.isActive && !item.isScrolledOver,
-        "text-muted": item.isScrolledOver,
-        "pl-2": item.level === 2,
-        "pl-4": item.level === 3,
-      })}
-    >
-      <a
-        href={`#${item.id}`}
-        onClick={e => onItemClick(e, item.id)}
-        data-item-index={item.itemIndex}
-      >
-        {item.textContent}
-      </a>
-    </div>
-  );
-};
+import { cn } from "@/lib/utils";
 
-export const ToCEmptyState = () => {
-  return <p className="italic text-muted-foreground">暂无目录内容</p>;
-};
+export const ToC = ({ items = [], editor, compact = false }) => {
+  const onItemClick = (event, id) => {
+    const element = editor?.view.dom.querySelector(`[data-toc-id="${CSS.escape(id)}"]`);
+    if (!element) return;
+    event.preventDefault();
 
-export const ToC = ({ items = [], editor }) => {
-  if (items.length === 0) {
-    return <ToCEmptyState />;
-  }
-
-  const onItemClick = (e, id) => {
-    e.preventDefault();
-
-    if (editor) {
-      const element = editor.view.dom.querySelector(`[data-toc-id="${id}"`);
+    if (editor.isEditable) {
       const pos = editor.view.posAtDOM(element, 0);
-
-      // set focus
       const tr = editor.view.state.tr;
-
       tr.setSelection(new TextSelection(tr.doc.resolve(pos)));
-
       editor.view.dispatch(tr);
-
       editor.view.focus();
-
-      if (history.pushState) {
-        history.pushState(null, null, `#${id}`);
-      }
-
-      window.scrollTo({
-        top: element.getBoundingClientRect().top + window.scrollY - 60,
-        behavior: "smooth",
-      });
     }
+
+    if (compact) {
+      event.currentTarget.closest("details").open = false;
+      element.tabIndex = -1;
+      element.focus({ preventScroll: true });
+    }
+    history.pushState(null, "", `#${id}`);
+    window.scrollTo({
+      top: element.getBoundingClientRect().top + window.scrollY - (editor.isEditable ? 180 : 96),
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   };
 
   return (
-    <>
-      <nav className={"space-y-2 text-sm"}>
-        <p className="mb-4 font-medium">目录</p>
-        <div className="space-y-2">
-          {items.map(item => (
-            <ToCItem onItemClick={onItemClick} key={item.id} item={item} />
-          ))}
-        </div>
-      </nav>
-    </>
+    <nav aria-label="文章目录" className="text-sm">
+      {!compact && <p className="mb-3 font-semibold">文章目录</p>}
+      {items.map(item => (
+        <a
+          key={item.id}
+          href={`#${item.id}`}
+          onClick={event => onItemClick(event, item.id)}
+          aria-current={item.isActive ? "location" : undefined}
+          style={{ paddingLeft: `${Math.max(0, item.level - 1) * 0.75}rem` }}
+          className={cn(
+            "block rounded-md py-1.5 leading-relaxed text-muted-foreground transition-colors [overflow-wrap:anywhere] hover:text-foreground focus-visible:-outline-offset-2",
+            compact && "py-3",
+            item.isActive && "font-medium text-brand",
+          )}
+        >
+          {item.textContent}
+        </a>
+      ))}
+    </nav>
   );
 };

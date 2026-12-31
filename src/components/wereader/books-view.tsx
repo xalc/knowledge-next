@@ -1,71 +1,150 @@
 "use client";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent } from "../ui/card";
-import { Grid, List } from "lucide-react";
-import BookListItem from "./book-list-item";
-import { useState } from "react";
-import BookGridItem from "./book-grid-item";
-import BooksSelector from "./books-view-selector";
 
-export default function BooksView({ books }) {
-  const [view, setView] = useState("grid");
-  const [filter, setFilter] = useState("");
+import { Suspense, useRef, useState, type RefObject } from "react";
+import { useSearchParams } from "next/navigation";
+import { BookOpen } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { formatDate } from "@/lib/utils";
+import BookListItem from "./book-list-item";
+import BookGridItem from "./book-grid-item";
+import BooksSelector, { type Filter } from "./books-view-selector";
+import { BookCover, BookProgress, formatDuration, type ShelfBook } from "./book";
+
+export default function BooksView({ books }: { books: ShelfBook[] }) {
+  const [listView, setListView] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState("recent");
-  const filteredBooks = books
-    .filter(book => {
-      if (filter === "all") return true;
-      if (filter === "reading") return book.finishReading === 0;
-      if (filter === "finished") return book.finishReading === 1;
-      return true;
-    })
-    .sort((a, b) => {
-      if (sort === "recent") {
-        return b.readUpdateTime - a.readUpdateTime;
-      } else if (sort === "progress") {
-        return b.readProgress?.progress - a.readProgress?.progress;
-      }
-      return 0;
-    });
+  const [query, setQuery] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  if (!books.length) {
+    return (
+      <div className="space-y-3 border-t py-20 text-center">
+        <BookOpen aria-hidden className="mx-auto mb-5 size-8 text-brand" />
+        <h2 className="text-xl font-semibold">暂时没有书籍</h2>
+        <p className="text-sm text-muted-foreground">微信读书同步完成后，书籍会出现在这里。</p>
+      </div>
+    );
+  }
+
+  const keyword = query.trim().toLowerCase();
+  const matches = books.filter(
+    book =>
+      !keyword || [book.title, book.author].some(value => value.toLowerCase().includes(keyword)),
+  );
+  const finished = matches.filter(book => book.finished).length;
+  const counts = { all: matches.length, reading: matches.length - finished, finished };
+  const visible = matches
+    .filter(book => filter === "all" || book.finished === (filter === "finished"))
+    .sort((a, b) => (sort === "progress" && b.progress - a.progress) || b.updatedAt - a.updatedAt);
+  const Item = listView ? BookListItem : BookGridItem;
 
   return (
-    <div className="mb-12 space-y-6">
-      <BooksSelector filter={filter} sort={sort} setFilter={setFilter} setSort={setSort} />
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <Tabs value={view} onValueChange={v => setView(v as "grid" | "list")}>
-          <TabsList className="mb-4">
-            <TabsTrigger value="grid" className="gap-2">
-              <Grid className="h-4 w-4" />
-              卡片视图
-            </TabsTrigger>
-            <TabsTrigger value="list" className="gap-2">
-              <List className="h-4 w-4" />
-              列表视图
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="grid" className="mt-0">
-            <Card className="space-y-6">
-              <CardContent>
-                <div className="mt-6 grid gap-6 duration-1000 animate-in fade-in slide-in-from-bottom-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                  {filteredBooks.map(book => {
-                    return <BookGridItem book={book} key={book.id} />;
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="list" className="mt-0">
-            <Card className="space-y-6">
-              <CardContent>
-                <div className="mt-6 space-y-4 duration-1000 animate-in fade-in slide-in-from-bottom-4">
-                  {filteredBooks.map(book => {
-                    return <BookListItem book={book} key={book.id} />;
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
+    <>
+      <BooksSelector
+        {...{ counts, filter, setFilter, query, setQuery, sort, setSort, listView, setListView }}
+      />
+      <p className="sr-only" aria-live="polite">
+        共 {visible.length} 本书
+      </p>
+      {visible.length ? (
+        <ul
+          className={
+            listView
+              ? "divide-y"
+              : "grid grid-cols-2 gap-x-5 gap-y-10 pt-7 sm:grid-cols-3 sm:gap-x-8 sm:pt-9 md:grid-cols-4 lg:grid-cols-5 lg:gap-x-10"
+          }
+        >
+          {visible.map(book => (
+            <li key={book.id} className="min-w-0">
+              <button
+                className="group block w-full text-left"
+                aria-haspopup="dialog"
+                onClick={event => {
+                  trigger.current = event.currentTarget;
+                  selectBook(book.id);
+                }}
+              >
+                <Item book={book} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="py-20 text-center">
+          <p className="mb-4 text-muted-foreground">没有符合条件的书籍</p>
+          <button
+            className="min-h-10 text-sm font-medium text-brand hover:underline"
+            onClick={() => {
+              setFilter("all");
+              setQuery("");
+            }}
+          >
+            查看全部书籍
+          </button>
+        </div>
+      )}
+      <Suspense fallback={null}>
+        <BookDetails books={books} trigger={trigger} />
+      </Suspense>
+    </>
+  );
+}
+
+function selectBook(id?: string) {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("book", id);
+  else url.searchParams.delete("book");
+  window.history.replaceState(null, "", url);
+}
+
+function BookDetails({
+  books,
+  trigger,
+}: {
+  books: ShelfBook[];
+  trigger: RefObject<HTMLButtonElement | null>;
+}) {
+  const id = useSearchParams().get("book");
+  const selected = books.find(book => book.id === id);
+  return (
+    <Dialog open={Boolean(selected)} onOpenChange={open => !open && selectBook()}>
+      <DialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-auto rounded-xl sm:rounded-xl"
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          trigger.current?.focus();
+        }}
+      >
+        {selected && (
+          <>
+            <div className="flex items-center gap-5 pr-4">
+              <BookCover book={selected} className="w-20 shrink-0 sm:w-28" />
+              <div className="min-w-0 space-y-2">
+                <DialogTitle className="break-words leading-snug">{selected.title}</DialogTitle>
+                <DialogDescription className="break-words">{selected.author}</DialogDescription>
+                <p className="text-sm text-muted-foreground">{selected.category}</p>
+              </div>
+            </div>
+            <dl className="mt-2 space-y-4 border-t pt-5 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">最近阅读</dt>
+                <dd>{selected.updatedAt ? formatDate(selected.updatedAt) : "暂无记录"}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">已读时长</dt>
+                <dd>{formatDuration(selected.seconds)}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">阅读进度</dt>
+                <dd className="w-2/3">
+                  <BookProgress book={selected} />
+                </dd>
+              </div>
+            </dl>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -30,14 +30,14 @@ export default function UserProfile() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon">
+        <Button variant="ghost" size="icon" aria-label="个人账户" className="[&_svg]:size-[19px]">
           <User className="h-[1.2rem] w-[1.2rem] scale-100 transition-all" />
         </Button>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>{user?.name || "Guest"}</DropdownMenuLabel>
-        <DropdownMenuItem onClick={logInorOut}>{user ? "Logout" : "Login"}</DropdownMenuItem>
+        <DropdownMenuLabel>{user?.name || "访客"}</DropdownMenuLabel>
+        <DropdownMenuItem onClick={logInorOut}>{user ? "退出登录" : "登录"}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

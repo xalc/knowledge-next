@@ -1,17 +1,20 @@
 "use client";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { extensions } from "@/components/tiptap/extension";
-import Image from "next/image";
+import { BlogCover } from "./blog-cover";
+import { getPostCover } from "./illustrations";
 import { Button } from "@/components/ui/button";
-import { useContext, useRef, useState } from "react";
+import { useContext, useRef, useState, useLayoutEffect } from "react";
 import { UserContext } from "@/context/UserContext";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import { TagMerger } from "@/lib/utils/tag-merger";
+import { shouldFocusAfterNavigation } from "@/lib/utils/navigation-focus";
 import { BlogMetaForm } from "./blog-meta-form";
 import BlogMetaPopup from "./blog-meta-popup";
 import { clsx } from "clsx";
 import { getHierarchicalIndexes, TableOfContents } from "@tiptap-pro/extension-table-of-contents";
-import { Pencil, PencilOff, Calendar, Clock, BarChart2, CalendarCheck, Trash2 } from "lucide-react";
+import { Pencil, PencilOff, Trash2 } from "lucide-react";
 import { ToC } from "./toc";
 import EditorToolbar from "./editor-toolbar";
 import { EditorBubbleMenu } from "./editor-menus";
@@ -36,6 +39,7 @@ import {
 const BlogEditor = ({ post }) => {
   const user = useContext(UserContext);
   const [items, setItems] = useState([]);
+  const [expanded, setExpanded] = useState(false);
   const [editable, setEditable] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -45,14 +49,16 @@ const BlogEditor = ({ post }) => {
   const { toast } = useToast();
   const draftKey = `draft:${post.slug}`;
   const savedContentRef = useRef(post.postcontent.content);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cover = getPostCover(post.slug, post.cover);
   const createdAt = post.createdAt instanceof Date ? post.createdAt : new Date(post.createdAt);
   const updatedAt = post.updatedAt instanceof Date ? post.updatedAt : new Date(post.updatedAt);
   const createdDateLabel = Number.isNaN(createdAt.getTime())
     ? "—"
-    : createdAt.toLocaleDateString("zh-CN");
+    : createdAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
   const updatedDateLabel = Number.isNaN(updatedAt.getTime())
     ? "—"
-    : updatedAt.toLocaleDateString("zh-CN");
+    : updatedAt.toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
 
   // 防抖保存草稿到 localStorage
   const saveDraft = useDebouncedCallback((json: object) => {
@@ -60,6 +66,8 @@ const BlogEditor = ({ post }) => {
   }, 1000);
 
   const handleEditorUpdate = ({ editor }) => {
+    // Tiptap also updates heading IDs while generating a read-only table of contents.
+    if (!editor.isEditable) return;
     const json = editor.getJSON();
     const dirty = JSON.stringify(json) !== JSON.stringify(savedContentRef.current);
     setIsDirty(dirty);
@@ -93,25 +101,23 @@ const BlogEditor = ({ post }) => {
   });
 
   const editContent = () => {
-    setEditable(e => {
-      if (!e) {
-        // 进入编辑模式：检查是否有草稿
-        const draftRaw = localStorage.getItem(draftKey);
-        if (draftRaw) {
-          try {
-            const { content } = JSON.parse(draftRaw);
-            setPendingDraft(content);
-            setShowDraftRestore(true);
-          } catch {
-            // 草稿解析失败，忽略
-          }
+    if (!editable) {
+      if (!isDirty) savedContentRef.current = editor.getJSON();
+      const draftRaw = localStorage.getItem(draftKey);
+      if (draftRaw) {
+        try {
+          const { content } = JSON.parse(draftRaw);
+          setPendingDraft(content);
+          setShowDraftRestore(true);
+        } catch {
+          // Ignore malformed local drafts.
         }
-      } else {
-        // 退出编辑模式：如果有未保存改动，保留草稿
       }
-      editor.setEditable(!e);
-      return !e;
-    });
+    } else {
+      saveDraft.flush();
+    }
+    editor.setEditable(!editable, false);
+    setEditable(!editable);
   };
 
   const restoreDraft = () => {
@@ -129,6 +135,7 @@ const BlogEditor = ({ post }) => {
   };
 
   const handleSaved = () => {
+    saveDraft.cancel();
     localStorage.removeItem(draftKey);
     if (editor) {
       savedContentRef.current = editor.getJSON();
@@ -154,50 +161,64 @@ const BlogEditor = ({ post }) => {
     }
   };
 
-  if (!editor) {
-    return null;
-  }
-  return (
-    <div className="mx-12 grid grid-cols-1 gap-10 xl:grid-cols-[1fr_240px]">
-      <div className="mb-8 space-y-4">
-        <div className="mb-8 space-y-4">
-          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="h-4 w-4" />
-              创建于{createdDateLabel}
-            </span>
-            {createdDateLabel !== updatedDateLabel && (
-              <span className="inline-flex items-center gap-1">
-                <CalendarCheck className="h-4 w-4" />
-                修改于{updatedDateLabel}
-              </span>
-            )}
+  // A list and its detail share the same layout. Avoid inheriting the list offset.
+  useLayoutEffect(() => {
+    if (!window.location.hash && window.scrollY > 0) window.scrollTo({ top: 0 });
+    if (shouldFocusAfterNavigation(window.location.pathname)) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [post.slug]);
 
-            <span className="inline-flex items-center gap-1">
-              <BarChart2 className="h-4 w-4" />
-              {editor.storage.characterCount.words()} 字
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-4 w-4" />约{" "}
-              {Math.max(1, Math.round(editor.storage.characterCount.words() / 200))} 分钟阅读
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            {post.metadata?.tags &&
-              post.metadata.tags?.map((tag, index) => (
-                <Badge
-                  variant="secondary"
-                  key={`tag_${index}`}
-                  className="pointer-events-none whitespace-nowrap"
+  const words = editor?.storage.characterCount.words();
+  return (
+    <div className="grid grid-cols-1 gap-12 xl:gap-20 lg:[&:has(aside)]:grid-cols-[minmax(0,1fr)_14rem]">
+      <article className="min-w-0 max-w-[48rem] space-y-4 [overflow-wrap:anywhere]">
+        <header className="mb-6 space-y-4 border-b pb-7">
+          <h1 ref={headingRef} className="page-title text-balance" tabIndex={-1}>
+            {post.title}
+          </h1>
+          {post.description && (
+            <div className="text-base leading-relaxed text-muted-foreground sm:text-lg">
+              <p
+                id="article-description"
+                className={clsx(post.description.length > 180 && !expanded && "line-clamp-4")}
+              >
+                {post.description}
+              </p>
+              {post.description.length > 180 && (
+                <button
+                  type="button"
+                  className="mt-1 min-h-10 text-sm text-brand hover:underline"
+                  aria-controls="article-description"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(value => !value)}
                 >
-                  {tag}
-                </Badge>
-              ))}
+                  {expanded ? "收起摘要" : "展开摘要"}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] tabular-nums text-muted-foreground sm:text-sm">
+            <span>发布于 {createdDateLabel}</span>
+            {createdDateLabel !== updatedDateLabel && <span>更新于 {updatedDateLabel}</span>}
+            {editor && (
+              <>
+                <span>{words} 字</span>
+                <span>约 {Math.max(1, Math.round(words / 200))} 分钟阅读</span>
+              </>
+            )}
+            {post.metadata?.tags?.map((tag: string) => (
+              <Link
+                key={tag}
+                href={{ pathname: "/blogs", query: { tag: TagMerger.getNormalizedTagName(tag) } }}
+                className="-mx-2 -my-1 inline-flex min-h-8 items-center rounded-md px-2 py-1 text-brand transition-colors hover:bg-brand/10 focus-visible:-outline-offset-2"
+              >
+                #{tag}
+              </Link>
+            ))}
           </div>
-          <h1 className="sticky text-3xl font-bold tracking-tight sm:text-4xl">{post.title}</h1>
-          <p className="text-xl italic text-muted-foreground">{post.description}</p>
-        </div>
-        {user && (
+        </header>
+        {editor && user && (
           <div className="flex flex-wrap items-center gap-2">
             <TooltipProvider>
               <Tooltip>
@@ -262,35 +283,48 @@ const BlogEditor = ({ post }) => {
           <>
             <EditorBubbleMenu editor={editor} />
             <ImageBlockMenu editor={editor} />
-            <div className="sticky top-16 z-40">
+            <div className="sticky top-[76px] z-30">
               <EditorToolbar editor={editor} />
             </div>
           </>
         )}
 
-        {post.cover && (
-          <div className="my-8 overflow-hidden border duration-1000 animate-in fade-in zoom-in">
-            <div className="relative aspect-[2/1]">
-              <Image
-                src={post.cover}
-                alt={post.title}
-                className="object-cover"
-                fill
-                sizes={"w-full"}
-                priority
-              />
-            </div>
+        {items.length > 0 && !editable && (
+          <details className="rounded-lg bg-muted px-4 lg:hidden">
+            <summary className="cursor-pointer rounded-lg py-3 text-sm font-medium focus-visible:-outline-offset-2">
+              文章目录
+            </summary>
+            <ToC editor={editor} items={items} compact />
+          </details>
+        )}
+
+        {cover && (
+          <BlogCover
+            src={cover}
+            className="aspect-[2/1]"
+            sizes="(max-width: 860px) 90vw, 768px"
+            priority
+            fallbackTitle={post.title}
+            fallbackLarge
+          />
+        )}
+        {!editor && (
+          <div role="status" className="py-8 text-sm text-muted-foreground">
+            正在加载正文…
           </div>
         )}
-        <div className="space-y-10">
-          <EditorContent editor={editor} />
-        </div>
-      </div>
-      <div className="hidden xl:block">
-        <div className="sticky top-20">
-          <ToC editor={editor} items={items} />
-        </div>
-      </div>
+        <EditorContent
+          editor={editor}
+          className="leading-[1.9] text-foreground/90 [&_blockquote]:border-brand [&_blockquote]:not-italic [&_h1]:text-3xl [&_h2]:text-2xl [&_h3]:text-xl [&_li]:leading-[1.9] [&_pre]:text-sm [&_pre]:leading-relaxed"
+        />
+      </article>
+      {items.length > 0 && (
+        <aside className="hidden lg:block">
+          <div className="sticky top-28 max-h-[calc(100dvh-8rem)] overflow-y-auto border-l pl-5">
+            <ToC editor={editor} items={items} />
+          </div>
+        </aside>
+      )}
 
       {/* 草稿恢复对话框 */}
       <AlertDialog open={showDraftRestore} onOpenChange={setShowDraftRestore}>

@@ -1,74 +1,59 @@
-"use client";
 import Link from "next/link";
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import { ChevronsDown } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { useThrottledCallback } from "use-debounce";
-export default function Page() {
-  const router = useRouter();
-  const [hidden, setHidden] = useState(true);
-  const navigate = useThrottledCallback(() => router.push("/blogs"), 500);
-  useEffect(() => {
-    const handleToucheMove = () => {
-      const scrollPosition = window.scrollY;
-      const threshold = 100; // 针对手机设备设置更小的阈值
+import { Github, Mail } from "lucide-react";
+import { Suspense } from "react";
+import TopBadge from "@/components/badge/top-badge";
 
-      if (scrollPosition > threshold) {
-        navigate();
-      }
-    };
-    const handleWheel = event => {
-      if (event.deltaY > 0) {
-        navigate();
-      }
-    };
-    window.addEventListener("touchmove", handleToucheMove);
-    window.addEventListener("wheel", handleWheel);
+export const metadata = { title: "关于我" };
 
-    return () => {
-      window.removeEventListener("touchmove", handleToucheMove);
-      window.removeEventListener("wheel", handleWheel);
-    };
-  }, [router, navigate]);
+export default function AboutPage() {
   return (
-    <section
-      onClick={() => setHidden(h => !h)}
-      className={
-        "absolute flex h-screen w-screen flex-col-reverse items-center justify-center overflow-hidden"
-      }
-    >
-      <Image
-        src="https://bing.biturl.top/?resolution=1920&format=image&index=0&mkt=zh-CN"
-        alt={"background image"}
-        className="inset-0 bg-gradient-to-br from-primary/10 to-background object-cover"
-        fill
-        priority
-        sizes={"w-full"}
-      />
-      <div className="hidden animate-bounce justify-center pt-12 text-sm font-bold text-muted-foreground md:flex">
-        <ChevronsDown className="h-6 w-6" />
-        向下滚动以开始阅读
-      </div>
-      {!hidden && (
-        <div className={"container relative space-y-6 px-4 text-center"}>
-          <h1 className="duration-2000 bg-gradient-to-r from-primary to-primary-foreground bg-clip-text text-4xl font-bold tracking-tighter text-transparent animate-in fade-in slide-in-from-bottom-3 md:text-6xl">
-            在Debug中寻找自我
-          </h1>
-          <p className="mx-auto max-w-2xl text-xl text-muted-foreground mix-blend-difference duration-1000 animate-in fade-in slide-in-from-bottom-4">
-            读书/写作/思考/分享/探索
-          </p>
-          <div className="flex justify-center gap-4 duration-1000 animate-in fade-in slide-in-from-bottom-5">
-            <Button size="lg" asChild>
-              <Link href="/blogs">开始阅读</Link>
-            </Button>
-            <Button size="lg" asChild variant="outline">
-              <Link href="/about">关于</Link>
-            </Button>
+    <div className="site-width space-y-16 py-12 sm:py-20">
+      <section className="grid items-center gap-8 md:grid-cols-[1.25fr_1fr] lg:gap-20">
+        <div>
+          <h1 className="page-title">关于 HunterX</h1>
+          <div className="mt-6 space-y-4 leading-loose text-foreground/80 [&_a]:text-brand [&_a]:underline [&_a]:underline-offset-4">
+            <p>
+              我是一名全栈开发者，平时用 React 和 Next.js 做网站，也在尝试把 AI 用到写作和开发里。
+            </p>
+            <p>
+              每次遇到值得记住的问题，我会把过程整理成<Link href="/docs">笔记</Link>
+              。想得更清楚了，就写成一篇<Link href="/blogs">博客</Link>
+              。这里也收录了我的生活周记和最近读过的<Link href="/reading">书</Link>。
+            </p>
+          </div>
+          <div className="mt-7 flex gap-6 text-sm font-medium">
+            <a
+              href="mailto:huntxalc@gmail.com"
+              className="flex items-center gap-2 hover:text-brand"
+            >
+              <Mail size={17} />
+              给我发邮件
+            </a>
+            <a
+              href="https://github.com/xalc"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 hover:text-brand"
+            >
+              <Github size={17} />
+              GitHub
+            </a>
           </div>
         </div>
-      )}
-    </section>
+        <Image
+          src="/images/study.webp"
+          alt="窗边书桌、电脑和几摞书的插画"
+          className="w-full rounded-xl"
+          width={480}
+          height={318}
+          unoptimized
+          priority
+        />
+      </section>
+      <Suspense>
+        <TopBadge />
+      </Suspense>
+    </div>
   );
 }

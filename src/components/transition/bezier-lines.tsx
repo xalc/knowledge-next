@@ -24,8 +24,6 @@ export function BezierLines({
   count = 5,
   color = "hsl(var(--primary))",
   width = 2,
-  minCurveHeight = 100,
-  maxCurveHeight = 200,
   animationDuration = 8,
   opacity = 0.3,
   speed = 0.5,
@@ -51,7 +49,6 @@ export function BezierLines({
       if (!dimensions.width || !dimensions.height) return "";
 
       const startY = dimensions.height / 2;
-      // const curveHeight = minCurveHeight + Math.random() * (maxCurveHeight - minCurveHeight);
       const baseOffset = (index - Math.floor(count / 2)) * (dimensions.height / count);
 
       // 使用正弦波和鼠标位置来创建动态流动效果
@@ -95,7 +92,7 @@ export function BezierLines({
 
       return path;
     },
-    [dimensions, count, minCurveHeight, maxCurveHeight, speed, mousePosition],
+    [dimensions, count, speed, mousePosition],
   );
 
   // 使用 useAnimationFrame 来创建流畅的动画

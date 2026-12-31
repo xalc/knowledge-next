@@ -87,7 +87,13 @@ async function main() {
 
   // 1. 从数据库取几本 readingTime=0 的书（混合在读和已读完）
   const allBooks = await prisma.wRBookShelt.findMany({
-    select: { bookId: true, title: true, finishReading: true, readUpdateTime: true, readProgress: true },
+    select: {
+      bookId: true,
+      title: true,
+      finishReading: true,
+      readUpdateTime: true,
+      readProgress: true,
+    },
   });
 
   const zeroBooks = allBooks.filter(b => {
@@ -99,7 +105,9 @@ async function main() {
     return rt > 0;
   });
 
-  console.log(`\n数据库统计: readingTime=0 的书 ${zeroBooks.length} 本, readingTime>0 的书 ${nonzeroBooks.length} 本`);
+  console.log(
+    `\n数据库统计: readingTime=0 的书 ${zeroBooks.length} 本, readingTime>0 的书 ${nonzeroBooks.length} 本`,
+  );
 
   // 2. 选取测试样本
   // 在读 + readingTime=0 的书（取5本，有不同 progress 的）
@@ -118,7 +126,9 @@ async function main() {
     zeroFinished.find(b => b.title.includes("交易的世界")),
   ].filter(Boolean);
 
-  console.log(`\n选取 ${zeroSample.length} 本 0秒书 + ${nonzeroSample.length} 本 非0秒书 进行 API 验证`);
+  console.log(
+    `\n选取 ${zeroSample.length} 本 0秒书 + ${nonzeroSample.length} 本 非0秒书 进行 API 验证`,
+  );
 
   // 3. 逐本调用 /book/getprogress 检查原始返回
   console.log("\n" + "=".repeat(70));
@@ -127,7 +137,9 @@ async function main() {
 
   for (const book of zeroSample) {
     console.log(`\n--- 《${book.title}》 bookId=${book.bookId} ---`);
-    console.log(`  DB: finishReading=${book.finishReading}, readProgress=${JSON.stringify(book.readProgress)}`);
+    console.log(
+      `  DB: finishReading=${book.finishReading}, readProgress=${JSON.stringify(book.readProgress)}`,
+    );
 
     try {
       const resp = await callWeReadGateway("/book/getprogress", { bookId: book.bookId });
@@ -143,7 +155,9 @@ async function main() {
       if (apiRt === 0 && dbRt === 0) {
         console.log(`  >> 结论: API 确实返回 0，数据库无误。问题在 WeRead 服务端。`);
       } else if (apiRt > 0 && dbRt === 0) {
-        console.log(`  >> 结论: API 返回 ${apiRt} 但 DB 是 0！数据库未更新或 shouldRefreshProgress 跳过了。`);
+        console.log(
+          `  >> 结论: API 返回 ${apiRt} 但 DB 是 0！数据库未更新或 shouldRefreshProgress 跳过了。`,
+        );
       } else if (apiRt === 0 && dbRt > 0) {
         console.log(`  >> 结论: API 返回 0 但 DB 有值。DB 是历史数据。`);
       } else {
@@ -227,8 +241,12 @@ async function main() {
     console.log(`  其中 readingTime=0 且会跳过: ${zeroAndWouldSkip} 本`);
 
     if (zeroAndWouldSkip > 0) {
-      console.log(`\n  >>> 发现问题: ${zeroAndWouldSkip} 本 readingTime=0 的书被 shouldRefreshProgress 跳过！`);
-      console.log(`  >>> 这些书永远不会重新获取 progress，除非 readUpdateTime 变化或 finishReading 变为 1。`);
+      console.log(
+        `\n  >>> 发现问题: ${zeroAndWouldSkip} 本 readingTime=0 的书被 shouldRefreshProgress 跳过！`,
+      );
+      console.log(
+        `  >>> 这些书永远不会重新获取 progress，除非 readUpdateTime 变化或 finishReading 变为 1。`,
+      );
 
       // 列出这些书
       const skippedZeroBooks = [];
@@ -250,7 +268,9 @@ async function main() {
       }
       console.log(`\n  被 shouldRefreshProgress 跳过的 0 秒书（前20本）:`);
       for (const b of skippedZeroBooks.slice(0, 20)) {
-        console.log(`    - 《${b.title}》 finish=${b.finishReading}, progress=${b.progress}%, DB_update=${b.readUpdateTime}, shelf_update=${b.shelfReadUpdateTime}`);
+        console.log(
+          `    - 《${b.title}》 finish=${b.finishReading}, progress=${b.progress}%, DB_update=${b.readUpdateTime}, shelf_update=${b.shelfReadUpdateTime}`,
+        );
       }
       if (skippedZeroBooks.length > 20) {
         console.log(`    ... 还有 ${skippedZeroBooks.length - 20} 本`);

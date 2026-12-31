@@ -37,6 +37,8 @@
 可选：
 
 - `DASHSCOPE_API_KEY`：`/api/greeting`（Qwen）接口需要
+- `WEREAD_API_KEY`：WeRead skill gateway 同步脚本需要
+- `WEREAD_DASHBOARD_SYNC_ENABLED`：Dashboard 触发微信读书写库的开关，默认关闭，仅 `true`、`1`、`yes` 或 `on` 时启用
 
 ### 安装与运行
 
@@ -59,7 +61,9 @@ pnpm format
 
 ## 关于微信读书同步
 
-本项目定位为个人使用，获取/同步微信读书数据可能依赖有效的 Web Cookie。请不要把 cookie 或 token 提交到仓库里。
+本项目定位为个人使用，微信读书写库通过 WeRead skill gateway 完成，需要配置 `WEREAD_API_KEY`。请不要把 token 提交到仓库里。
+
+Dashboard 触发的微信读书写库默认关闭，避免 Vercel Hobby 的 Serverless Function 超时；仅在部署环境能安全完成同步时设置 `WEREAD_DASHBOARD_SYNC_ENABLED=true`。
 
 ## License
 

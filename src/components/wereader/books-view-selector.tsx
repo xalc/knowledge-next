@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownWideNarrow, Grid2X2, List, Search } from "lucide-react";
 import {
   Select,
@@ -45,6 +48,38 @@ export default function BooksSelector({
   category,
   setCategory,
 }: BooksSelectorProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [fades, setFades] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const update = () => {
+      const max = scroller.scrollWidth - scroller.clientWidth;
+      setFades({ left: scroller.scrollLeft > 1, right: max - scroller.scrollLeft > 1 });
+    };
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [categories]);
+
+  const categoryTotal = categories.reduce((total, item) => total + item.count, 0);
+  const categoryItemClass = (active: boolean) =>
+    cn(
+      "flex shrink-0 items-baseline gap-1.5 whitespace-nowrap text-[13px] transition-colors sm:text-sm",
+      active ? "font-medium" : "text-muted-foreground hover:text-foreground",
+    );
+  const categoryCountClass = (active: boolean) =>
+    cn(
+      "text-[11px] tabular-nums sm:text-xs",
+      active ? "text-muted-foreground" : "text-muted-foreground/70",
+    );
+
   return (
     <>
       <div className="flex flex-col-reverse gap-3 border-b min-[880px]:flex-row min-[880px]:items-center min-[880px]:justify-between">
@@ -117,41 +152,50 @@ export default function BooksSelector({
       </div>
 
       {categories.length > 0 && (
-        <div
-          className="mt-4 flex items-center gap-2 overflow-x-auto pb-1"
-          role="group"
-          aria-label="按分类筛选"
-        >
-          <button
-            type="button"
-            aria-pressed={category === "all"}
-            onClick={() => setCategory("all")}
-            className={cn(
-              "h-8 shrink-0 rounded-full px-3 text-xs transition-colors",
-              category === "all"
-                ? "bg-foreground font-medium text-background"
-                : "bg-muted text-muted-foreground hover:text-foreground",
-            )}
+        <div className="relative mt-3">
+          <div
+            ref={scrollerRef}
+            className="scrollbar-none -mx-1 -my-2 flex items-baseline gap-x-5 overflow-x-auto px-1 py-2 sm:gap-x-6"
+            role="group"
+            aria-label="按分类筛选"
           >
-            全部
-          </button>
-          {categories.map(item => (
             <button
-              key={item.name}
               type="button"
-              aria-pressed={category === item.name}
-              onClick={() => setCategory(category === item.name ? "all" : item.name)}
-              className={cn(
-                "h-8 shrink-0 rounded-full px-3 text-xs transition-colors",
-                category === item.name
-                  ? "bg-foreground font-medium text-background"
-                  : "bg-muted text-muted-foreground hover:text-foreground",
-              )}
+              aria-pressed={category === "all"}
+              onClick={() => setCategory("all")}
+              className={categoryItemClass(category === "all")}
             >
-              {item.name}
-              <span className="ml-1 tabular-nums opacity-60">{item.count}</span>
+              全部分类
+              <span className={categoryCountClass(category === "all")}>{categoryTotal}</span>
             </button>
-          ))}
+            {categories.map(item => (
+              <button
+                key={item.name}
+                type="button"
+                aria-pressed={category === item.name}
+                onClick={() => setCategory(category === item.name ? "all" : item.name)}
+                className={cn(
+                  categoryItemClass(category === item.name),
+                  category === item.name && "text-brand",
+                )}
+              >
+                {item.name}
+                <span className={categoryCountClass(category === item.name)}>{item.count}</span>
+              </button>
+            ))}
+          </div>
+          {fades.left && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-background to-transparent"
+            />
+          )}
+          {fades.right && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent"
+            />
+          )}
         </div>
       )}
     </>

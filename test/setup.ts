@@ -19,32 +19,6 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
 }));
 
-// Stub @vercel/blob/client (network call in ImageUpload hooks + blog-meta-form)
-vi.mock("@vercel/blob/client", () => ({
-  upload: vi.fn().mockResolvedValue({ url: "https://example.com/test.png" }),
-}));
-
-// jsdom lacks URL.createObjectURL / revokeObjectURL
-if (!globalThis.URL.createObjectURL) {
-  globalThis.URL.createObjectURL = vi.fn(() => "blob:mock");
-  globalThis.URL.revokeObjectURL = vi.fn();
-}
-
-// jsdom getBoundingClientRect returns zeros — needed for BubbleMenu/tippy positioning
-if (!Element.prototype.getBoundingClientRect) {
-  Element.prototype.getBoundingClientRect = vi.fn(() => ({
-    width: 100,
-    height: 30,
-    top: 0,
-    left: 0,
-    bottom: 30,
-    right: 100,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  }));
-}
-
 afterEach(() => {
   vi.clearAllMocks();
 });

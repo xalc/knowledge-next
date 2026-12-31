@@ -1,0 +1,28 @@
+{
+  "name": "@knowledge-next/blog-publisher",
+  "version": "1.0.0",
+  "description": "Standalone MCP server and CLI for publishing Markdown blog posts to the Knowledge Next AI Post API",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "ISC",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "blog": "./bin/blog.js",
+    "blog-publisher-mcp": "./bin/mcp.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "gray-matter": "^4.0.3",
+    "marked": "^18.4.5",
+    "zod": "^3.25.76"
+  }
+}

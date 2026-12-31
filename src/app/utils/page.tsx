@@ -24,10 +24,10 @@ const tools = [
     href: "/reading/stats",
   },
   {
-    title: "AI 助手",
-    description: "聊聊阅读计划、分析徽章或更新博客",
+    title: "文章管理",
+    description: "管理文章信息，导出 Markdown 正文",
     art: "assistant",
-    href: "/utils/skills",
+    href: "/dashboard/posts",
   },
   {
     title: "3D 时间轴",
@@ -38,8 +38,8 @@ const tools = [
 ] as const;
 const management = [
   {
-    title: "写博客",
-    description: "打开编辑器，开始写一篇新文章",
+    title: "旧草稿导出",
+    description: "下载此浏览器中保留的历史草稿",
     icon: SquarePen,
     href: "/blogs/new",
   },

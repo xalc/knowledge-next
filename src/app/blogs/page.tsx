@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import ListSkeleton from "@/components/blogs/list-skeleton";
 import { Metadata } from "next";
 import { getPosts } from "@/lib/blogs/blogs";
 import ClientTagFilter from "@/components/blogs/client-tag-filter";
@@ -9,11 +11,19 @@ export const metadata: Metadata = {
 
 export const revalidate = 60;
 
-export default async function BlogsPage({
-  searchParams,
-}: {
+type BlogListProps = {
   searchParams: Promise<{ q?: string | string[]; tag?: string | string[] }>;
-}) {
+};
+
+export default function BlogsPage(props: BlogListProps) {
+  return (
+    <Suspense fallback={<ListSkeleton />}>
+      <BlogList {...props} />
+    </Suspense>
+  );
+}
+
+async function BlogList({ searchParams }: BlogListProps) {
   const [posts, params] = await Promise.all([getPosts(), searchParams]);
   const query = typeof params.q === "string" ? params.q : "";
   const tag = typeof params.tag === "string" ? params.tag : null;

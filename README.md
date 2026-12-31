@@ -6,7 +6,7 @@ Personal knowledge hub built with Next.js (App Router): blog, docs/notes, and We
 
 ## Features
 
-- Blog editor (Tiptap) and blog list/detail pages
+- Publish Markdown posts via MCP or CLI, read legacy Tiptap posts, and manage metadata or export content at `/dashboard/posts`
 - Docs/notes rendered from Markdown/MDX
 - WeRead bookshelf sync and reading stats (yearly heatmap + KPI cards)
 - Dashboard utilities (auth-protected)
@@ -24,7 +24,7 @@ Personal knowledge hub built with Next.js (App Router): blog, docs/notes, and We
 
 - Node.js 22+
 - pnpm
-- MongoDB (local or hosted)
+- MongoDB (publishing requires a replica set)
 
 ### Environment Variables
 
@@ -39,6 +39,12 @@ Optional:
 - `DASHSCOPE_API_KEY`: required for `/api/greeting` (Qwen model)
 - `WEREAD_API_KEY`: required by the WeRead skill gateway sync client
 - `WEREAD_DASHBOARD_SYNC_ENABLED`: feature flag for dashboard-triggered WeRead writes; defaults to disabled and only runs when set to `true`, `1`, `yes`, or `on`
+- `AI_POST_TOKEN`: Bearer token for the AI Post API and local MCP server
+- `AI_POST_USER_EMAIL`: existing user email that AI-published posts belong to
+
+See [docs/ai-post.md](./docs/ai-post.md) for AI Post usage and MCP setup.
+
+The standalone Blog Publisher package is in [`packages/blog-publisher`](./packages/blog-publisher/README.md). It provides a `blog` CLI and the `blog-publisher-mcp` stdio server; `scripts/mcp-ai-post.mjs` remains available for existing MCP configurations.
 
 ### Install & Run
 

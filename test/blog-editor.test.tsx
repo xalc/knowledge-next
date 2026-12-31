@@ -1,218 +1,227 @@
-import type { JSONContent } from "@tiptap/react";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { UserContext } from "@/context/UserContext";
 import BlogEditor from "@/components/blogs/blog-editor";
-import { markNavigationTarget } from "@/lib/utils/navigation-focus";
+import {
+  countReadingUnits,
+  estimateReadingMinutes,
+  getArticleHeadings,
+} from "@/components/blogs/reading-content";
 
-// Mock next/navigation
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back: vi.fn(), replace: vi.fn() }),
-  usePathname: () => "/blogs/test-slug",
-  useSearchParams: () => new URLSearchParams(),
-}));
-
-// Mock deleteArticleAction
-vi.mock("@/actions/article", () => ({
-  deleteArticleAction: vi.fn(),
-}));
-
-// Mock use-toast
-vi.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
-}));
-
-// Mock BlogMetaForm and BlogMetaPopup to avoid complex form rendering
-vi.mock("@/components/blogs/blog-meta-form", () => ({
-  BlogMetaForm: ({ onSaved }: { onSaved?: () => void }) => (
-    <button data-testid="save-btn" onClick={onSaved}>
-      save
-    </button>
-  ),
-}));
-vi.mock("@/components/blogs/blog-meta-popup", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-// Mock ToC
-vi.mock("@/components/blogs/toc", () => ({
-  ToC: () => null,
-}));
-
-// Mock EditorToolbar
-vi.mock("@/components/blogs/editor-toolbar", () => ({
-  default: () => null,
-}));
-
-// Mock editor-menus and image-block-menu
-vi.mock("@/components/blogs/editor-menus", () => ({
-  EditorBubbleMenu: () => null,
-  EditorFloatingMenu: () => null,
-}));
-vi.mock("@/components/blogs/image-block-menu", () => ({
-  ImageBlockMenu: () => null,
-}));
-
-const mockPost = {
-  id: "p1",
-  slug: "test-slug",
-  title: "Test Post",
-  description: "Test description",
+const basePost = {
+  id: "post-1",
+  slug: "read-only",
+  title: "只读文章标题",
+  description: "一段简短的文章说明。",
   cover: null,
-  createdAt: new Date("2024-01-01"),
-  updatedAt: new Date("2024-01-01"),
-  metadata: { tags: ["test"], author: "me", date: "2024-01-01" },
-  postcontent: { content: { type: "doc", content: [{ type: "paragraph" }] } as JSONContent },
+  createdAt: new Date("2024-01-01T00:00:00.000Z"),
+  updatedAt: new Date("2024-01-02T00:00:00.000Z"),
+  metadata: { tags: ["阅读", "博客"], author: "HunterX" },
 };
 
-function renderEditor(overrides: Partial<typeof mockPost> = {}) {
-  const userValue = { isAuth: true, name: "test" } as unknown as null;
-  return render(
-    <UserContext.Provider value={userValue}>
-      <BlogEditor post={{ ...mockPost, ...overrides }} />
-    </UserContext.Provider>,
-  );
-}
-
-describe("BlogEditor draft autosave", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  it("opening a post with headings and toggling edit mode preserves an existing draft", async () => {
-    const draft = JSON.stringify({ content: { type: "doc", content: [{ type: "paragraph" }] } });
-    localStorage.setItem("draft:test-slug", draft);
-    const { container } = renderEditor({
-      postcontent: {
-        content: {
-          type: "doc",
-          content: [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "章节" }] },
-          ],
-        },
-      },
-    });
-    await waitFor(() => expect(container.querySelector("[data-toc-id]")).toBeTruthy());
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 1100));
-    });
-    expect(localStorage.getItem("draft:test-slug")).toBe(draft);
-    await userEvent.click(screen.getByText("编辑"));
-    expect(screen.getByText("检测到未保存的草稿")).toBeInTheDocument();
-  });
-
-  it("renders the editor with post title", () => {
-    renderEditor();
-    expect(screen.getByText("Test Post")).toBeInTheDocument();
-  });
-
-  it("shows edit button for authenticated user", () => {
-    renderEditor();
-    expect(screen.getByText("编辑")).toBeInTheDocument();
-  });
-
-  it("enters edit mode on click", async () => {
-    renderEditor();
-    const editBtn = screen.getByText("编辑");
-    await userEvent.click(editBtn);
-    expect(screen.getByText("退出编辑")).toBeInTheDocument();
-  });
-
-  it("does not show draft restore dialog when no draft exists", async () => {
-    renderEditor();
-    await userEvent.click(screen.getByText("编辑"));
-    expect(screen.queryByText("检测到未保存的草稿")).not.toBeInTheDocument();
-  });
-
-  it("shows draft restore dialog when draft exists", async () => {
-    // Pre-set a draft in localStorage
-    const draftKey = "draft:test-slug";
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({ content: { type: "doc", content: [] }, timestamp: Date.now() }),
+describe("Blog article reading view", () => {
+  it("renders Markdown headings, GFM content, code and a reading outline", () => {
+    const { container } = render(
+      <BlogEditor
+        post={{
+          ...basePost,
+          postcontent: {
+            format: "markdown",
+            markdown: [
+              "## 阅读体验",
+              "",
+              "这是一段 **Markdown** 内容，带有 ~~删除线~~。",
+              "",
+              "- [x] 兼容 GFM 任务列表",
+              "",
+              "```ts",
+              "const answer: number = 42;",
+              "```",
+              "",
+              "<script>alert('unsafe')</script>",
+            ].join("\n"),
+          },
+        }}
+      />,
     );
 
-    renderEditor();
-    await userEvent.click(screen.getByText("编辑"));
-    expect(screen.getByText("检测到未保存的草稿")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "只读文章标题" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "阅读体验" })).toHaveAttribute(
+      "id",
+      "阅读体验",
+    );
+    expect(screen.getByText("Markdown").tagName).toBe("STRONG");
+    expect(screen.getByText("删除线").tagName).toBe("DEL");
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("button", { name: "复制代码" })).toBeInTheDocument();
+    expect(container.querySelector(".hljs-keyword")).not.toBeNull();
+    expect(screen.getAllByRole("link", { name: "阅读体验" })).toHaveLength(2);
+    expect(screen.queryByText("编辑")).not.toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+    expect(screen.queryByText("unsafe")).not.toBeInTheDocument();
   });
 
-  it("discards draft on discard button click", async () => {
-    const draftKey = "draft:test-slug";
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({ content: { type: "doc" }, timestamp: Date.now() }),
+  it("renders legacy JSON as read-only content", () => {
+    const { container } = render(
+      <BlogEditor
+        post={{
+          ...basePost,
+          postcontent: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "heading",
+                  attrs: { level: 2 },
+                  content: [{ type: "text", text: "旧文目录" }],
+                },
+                {
+                  type: "paragraph",
+                  content: [
+                    { type: "text", text: "保留 " },
+                    { type: "text", text: "旧文粗体", marks: [{ type: "bold" }] },
+                  ],
+                },
+                {
+                  type: "codeBlock",
+                  attrs: { language: "js" },
+                  content: [{ type: "text", text: "const oldArticle = true;" }],
+                },
+                {
+                  type: "taskList",
+                  content: [
+                    {
+                      type: "taskItem",
+                      attrs: { checked: true },
+                      content: [
+                        {
+                          type: "paragraph",
+                          content: [{ type: "text", text: "保留旧任务状态" }],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }}
+      />,
     );
 
-    renderEditor();
-    await userEvent.click(screen.getByText("编辑"));
-    const discardBtn = screen.getByText("丢弃草稿");
-    await userEvent.click(discardBtn);
-    expect(localStorage.getItem(draftKey)).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "旧文目录" })).toHaveAttribute(
+      "id",
+      "旧文目录",
+    );
+    expect(screen.getByText("旧文粗体").tagName).toBe("STRONG");
+    expect(container.querySelector(".blog-code-block code")?.textContent).toBe(
+      "const oldArticle = true;",
+    );
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("clears draft on successful save via onSaved callback", async () => {
-    const draftKey = "draft:test-slug";
-    localStorage.setItem(
-      draftKey,
-      JSON.stringify({ content: { type: "doc" }, timestamp: Date.now() }),
+  it("opens an accessible lightbox for legacy article images", async () => {
+    const user = userEvent.setup();
+    render(
+      <BlogEditor
+        post={{
+          ...basePost,
+          postcontent: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "imageBlock",
+                  attrs: { src: "javascript:alert(1)", alt: "危险图片" },
+                },
+                {
+                  type: "imageBlock",
+                  attrs: { src: "/images/diagram.png", alt: "系统结构图", width: "80%" },
+                },
+              ],
+            },
+          },
+        }}
+      />,
     );
 
-    renderEditor();
-    // Enter edit mode
-    await userEvent.click(screen.getByText("编辑"));
-    await userEvent.click(screen.getByText("恢复草稿"));
-    // Click the mocked save button
-    const saveBtn = screen.getByTestId("save-btn");
-    await userEvent.click(saveBtn);
-    // Draft should be cleared
-    expect(localStorage.getItem(draftKey)).toBeNull();
-  });
-});
-
-describe("BlogEditor 路由切换焦点与封面优先级", () => {
-  afterEach(() => {
-    window.history.replaceState(null, "", "/");
-    document.querySelectorAll("[data-test-header]").forEach(el => el.remove());
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    expect(screen.queryByRole("button", { name: "查看大图：危险图片" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "查看大图：系统结构图" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "系统结构图" })).toHaveAttribute(
+      "src",
+      "/images/diagram.png",
+    );
   });
 
-  it("用户已把焦点移到页头时，文章标题挂载后不抢焦点", () => {
-    window.history.replaceState(null, "", "/blogs/test-slug");
-    markNavigationTarget("/blogs/test-slug");
-    const headerButton = document.createElement("button");
-    headerButton.dataset.testHeader = "";
-    document.body.appendChild(headerButton);
-    headerButton.focus();
+  it("keeps safe links and displays unsafe Markdown and legacy links as text", () => {
+    const { rerender } = render(
+      <BlogEditor
+        post={{
+          ...basePost,
+          postcontent: {
+            format: "markdown",
+            markdown: "[官方文档](https://example.com/docs) [危险链接](javascript:alert%281%29)",
+          },
+        }}
+      />,
+    );
 
-    renderEditor();
-    expect(screen.getByRole("heading", { level: 1, name: "Test Post" })).toBeInTheDocument();
-    expect(headerButton).toHaveFocus();
+    expect(screen.getByRole("link", { name: "官方文档" })).toHaveAttribute(
+      "href",
+      "https://example.com/docs",
+    );
+    expect(screen.getByRole("link", { name: "官方文档" })).toHaveAttribute(
+      "rel",
+      "noreferrer noopener",
+    );
+    expect(screen.queryByRole("link", { name: "危险链接" })).not.toBeInTheDocument();
+    expect(screen.getByText("危险链接")).toBeInTheDocument();
+
+    rerender(
+      <BlogEditor
+        post={{
+          ...basePost,
+          postcontent: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    {
+                      type: "text",
+                      text: "不执行的旧链接",
+                      marks: [{ type: "link", attrs: { href: "javascript:alert(1)" } }],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole("link", { name: "不执行的旧链接" })).not.toBeInTheDocument();
+    expect(screen.getByText("不执行的旧链接")).toBeInTheDocument();
   });
 
-  it("焦点未被移走时，文章标题正常获得焦点", () => {
-    window.history.replaceState(null, "", "/blogs/test-slug");
-    markNavigationTarget("/blogs/test-slug");
+  it("builds a matching outline and skips headings inside code fences", () => {
+    const headings = getArticleHeadings(
+      ["## 可见标题", "", "```md", "## 代码里的标题", "```", "", "下一个标题", "---"].join("\n"),
+    );
 
-    renderEditor();
-    expect(screen.getByRole("heading", { level: 1, name: "Test Post" })).toHaveFocus();
+    expect(headings).toEqual([
+      { id: "可见标题", text: "可见标题", level: 2 },
+      { id: "下一个标题", text: "下一个标题", level: 2 },
+    ]);
   });
 
-  it("详情优先使用保存的自定义封面", async () => {
-    window.history.replaceState(null, "", "/blogs/2025-4-20");
-    const { container } = renderEditor({
-      slug: "2025-4-20",
-      cover: "https://example.com/saved.jpg",
-    });
-    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain("saved");
-  });
-
-  it("没有保存封面时回退到内置插画", async () => {
-    window.history.replaceState(null, "", "/blogs/2025-4-20");
-    const { container } = renderEditor({ slug: "2025-4-20", cover: null });
-    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
-    expect(container.querySelector("img")?.getAttribute("src")).toContain("lake.webp");
+  it("counts Chinese characters and non-Chinese words for reading time", () => {
+    expect(countReadingUnits("中文 Hello，世界 42")).toBe(6);
+    expect(estimateReadingMinutes("短文")).toBe(1);
+    expect(estimateReadingMinutes("中".repeat(301))).toBe(2);
   });
 });

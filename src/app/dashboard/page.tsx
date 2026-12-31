@@ -1,3 +1,4 @@
+import Link from "next/link";
 import DashboardPage from "@/components/dashboard/board";
 import { verifySession } from "@/lib/dal";
 import { redirect } from "next/navigation";
@@ -7,7 +8,7 @@ export default async function BoardPage() {
   const user = await verifySession();
 
   if (!user || !user.isAuth) {
-    redirect("/utils/status");
+    redirect("/auth/signin");
   }
 
   // Match the API's opt-in values. Only send the effective boolean to the client.
@@ -19,6 +20,9 @@ export default async function BoardPage() {
     <>
       <ToolHeader title="同步微信读书">
         通过微信读书技能网关更新书架、阅读进度和每日阅读时长。
+        <Link href="/dashboard/posts" className="underline">
+          管理博客文章
+        </Link>
       </ToolHeader>
       <DashboardPage enabled={enabled} />
     </>

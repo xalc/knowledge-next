@@ -123,6 +123,44 @@ model WRBookShelt {
   @@map("WR_book_shelt")
 }
 
+model WRReadingProfile {
+  id        String   @id @map("_id")
+  payload   Json
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("WR_reading_profile")
+}
+
+model WRNotebook {
+  id            String @id @map("_id")
+  bookId        String @unique
+  reviewCount   Int    @default(0)
+  noteCount     Int    @default(0)
+  bookmarkCount Int    @default(0)
+  sort          Int    @default(0)
+
+  @@map("WR_notebook")
+}
+
+model WRBookReadInfo {
+  id                 String  @id @map("_id")
+  bookId             String  @unique
+  readingTime        Int     @default(0)
+  totalReadDay       Int     @default(0)
+  continueReadDays   Int     @default(0)
+  beginReadingDate   Int     @default(0)
+  lastReadingDate    Int     @default(0)
+  finishedDate       Int?
+  longestReadingTime Int     @default(0)
+  longestReadingDate Int     @default(0)
+  noteCount          Int     @default(0)
+  reviewCount        Int     @default(0)
+  underlineCount     Int     @default(0)
+  markCount          Int     @default(0)
+
+  @@map("WR_book_read_info")
+}
+
 model Timeline {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
   time        String

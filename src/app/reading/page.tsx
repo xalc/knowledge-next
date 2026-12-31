@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChartNoAxesColumn } from "lucide-react";
-import { getAllBooks } from "@/lib/wereader/wr-db";
+import { getAllBooks, getBookReadInfos, getNotebooks } from "@/lib/wereader/wr-db";
 import BooksView from "@/components/wereader/books-view";
 import { toShelfBook } from "@/lib/wereader/shelf-book";
 
@@ -13,7 +13,16 @@ export const metadata: Metadata = {
 export const revalidate = 300;
 
 export default async function ReadingPage() {
-  const books = (await getAllBooks()).map(toShelfBook);
+  const [books, readInfos, notebooks] = await Promise.all([
+    getAllBooks(),
+    getBookReadInfos(),
+    getNotebooks(),
+  ]);
+  const readInfoByBookId = new Map(readInfos.map(info => [info.bookId, info]));
+  const notebookByBookId = new Map(notebooks.map(notebook => [notebook.bookId, notebook]));
+  const shelfBooks = books.map(book =>
+    toShelfBook(book, readInfoByBookId.get(book.bookId), notebookByBookId.get(book.bookId)),
+  );
 
   return (
     <>
@@ -27,7 +36,7 @@ export default async function ReadingPage() {
           阅读统计
         </Link>
       </div>
-      <BooksView books={books} />
+      <BooksView books={shelfBooks} />
     </>
   );
 }

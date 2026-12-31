@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { unstable_cache } from "next/cache";
 
 import { readingDate, readingYearStart } from "./calendar";
+import { toShelfBook, type ShelfBook } from "./shelf-book";
 
 type ReadingSummaryRow = {
   id: string;
@@ -112,6 +113,145 @@ const buildSummaryFromBooksByYear = async (year: number) => {
 
   return { yearSummary, lastSyncTime: String(lastSyncTime || 0), estimated: true };
 };
+
+export type ReadingProfileCategory = {
+  title: string;
+  parentTitle: string;
+  readingTime: number;
+  readingCount: number;
+};
+
+export type ReadingProfile = {
+  totalReadTime: number;
+  readDays: number;
+  dayAverageReadTime: number;
+  compare: number | null;
+  preferCategory: ReadingProfileCategory[];
+  preferTime: number[];
+  preferTimeWord: string;
+  preferAuthor: { name: string; count: number; readTime: string }[];
+  preferPublisher: { name: string; count: number }[];
+  readRate: number | null;
+  wrReadTime: number;
+  wrListenTime: number;
+  readStat: { stat: string; counts: string }[];
+  registTime: number;
+  medalsCount: number;
+  readCount: number | null;
+  finishedCount: number | null;
+  readIds: string[];
+  finishedIds: string[];
+  readLongest: { bookId: string; title: string; author: string; readTime: number }[];
+};
+
+export const getReadingProfiles = unstable_cache(
+  async (): Promise<Record<string, ReadingProfile>> => {
+    try {
+      const rows = await prisma.wRReadingProfile.findMany();
+      const profiles: Record<string, ReadingProfile> = {};
+      for (const row of rows) {
+        profiles[row.id] = row.payload as unknown as ReadingProfile;
+      }
+      return profiles;
+    } catch (e) {
+      console.error(e);
+      return {};
+    }
+  },
+  ["wereader-profiles"],
+  { revalidate: 600, tags: ["wereader"] },
+);
+
+export const getBookReadInfos = unstable_cache(
+  async () => {
+    try {
+      return await prisma.wRBookReadInfo.findMany();
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  },
+  ["wereader-read-info"],
+  { revalidate: 600, tags: ["wereader"] },
+);
+
+export const getNotebooks = unstable_cache(
+  async () => {
+    try {
+      return await prisma.wRNotebook.findMany();
+    } catch (e) {
+      console.error(e);
+      return [];
+    }
+  },
+  ["wereader-notebooks"],
+  { revalidate: 600, tags: ["wereader"] },
+);
+
+export type YearTotal = {
+  year: number;
+  seconds: number;
+  days: number;
+  finishedCount: number | null;
+};
+
+export type ReadingReport = {
+  year: number;
+  yearSummary: ReadingSummaryRow[];
+  lastSyncTime: string;
+  estimated: boolean;
+  profile: ReadingProfile | null;
+  overall: ReadingProfile | null;
+  yearTotals: YearTotal[];
+  finishedBooks: ShelfBook[];
+};
+
+export async function getReadingReport(year: number): Promise<ReadingReport> {
+  const base = await getReadingSummaryByYear(year);
+  const [profiles, allSummary, books] = await Promise.all([
+    getReadingProfiles(),
+    getReadingSummary(),
+    getAllBooks(),
+  ]);
+
+  const profile = profiles[String(year)] ?? null;
+  const overall = profiles.overall ?? null;
+
+  const totalsByYear = new Map<number, { seconds: number; days: number }>();
+  for (const row of allSummary.summarys) {
+    const rowYear = readingDate(Number(row.id)).year();
+    const current = totalsByYear.get(rowYear) ?? { seconds: 0, days: 0 };
+    current.seconds += row.readingSeconds;
+    if (row.readingSeconds > 0) current.days += 1;
+    totalsByYear.set(rowYear, current);
+  }
+
+  const yearTotals: YearTotal[] = Array.from(totalsByYear.entries())
+    .filter(([itemYear]) => itemYear >= 2021)
+    .sort((a, b) => a[0] - b[0])
+    .map(([itemYear, value]) => ({
+      year: itemYear,
+      seconds: value.seconds,
+      days: value.days,
+      finishedCount: profiles[String(itemYear)]?.finishedCount ?? null,
+    }));
+
+  const finishedIds = new Set(profile?.finishedIds ?? []);
+  const finishedBooks = books
+    .filter(book => finishedIds.has(book.bookId))
+    .map(book => toShelfBook(book));
+
+  return {
+    year,
+    yearSummary: base.yearSummary,
+    lastSyncTime: base.lastSyncTime,
+    estimated: base.estimated,
+    profile,
+    overall,
+    yearTotals,
+    finishedBooks,
+  };
+}
 
 export async function getReadingSummaryByYear(year: number) {
   const firstDay = readingYearStart(year).unix();

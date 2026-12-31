@@ -15,6 +15,14 @@ const READING_SUMMARY_END_YEAR = Number(
 );
 const PROGRESS_CONCURRENCY = Number(process.env.WEREAD_PROGRESS_CONCURRENCY || 5);
 const BOOK_UPSERT_CONCURRENCY = Number(process.env.WEREAD_BOOK_UPSERT_CONCURRENCY || 10);
+const READINFO_CONCURRENCY = Number(process.env.WEREAD_READINFO_CONCURRENCY || 2);
+const READINFO_DELAY_MS = Number(process.env.WEREAD_READINFO_DELAY_MS || 300);
+const SYNC_SKIP = new Set(
+  (process.env.WEREAD_SYNC_SKIP || "")
+    .split(",")
+    .map(item => item.trim())
+    .filter(Boolean),
+);
 
 let cachedApiKey;
 
@@ -53,6 +61,36 @@ function toNumberOrNull(value) {
 function monthStartUnix(year, month) {
   const paddedMonth = String(month).padStart(2, "0");
   return Math.floor(new Date(`${year}-${paddedMonth}-01T00:00:00+08:00`).getTime() / 1000);
+}
+
+function yearMidUnix(year) {
+  return Math.floor(new Date(`${year}-06-01T12:00:00+08:00`).getTime() / 1000);
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function isRateLimitError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /499|429|频率|too many requests/i.test(message);
+}
+
+async function callWeReadGatewayWithRetry(
+  apiName,
+  payload = {},
+  { retries = 2, backoffMs = 2000 } = {},
+) {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await callWeReadGateway(apiName, payload);
+    } catch (error) {
+      if (!isRateLimitError(error) || attempt >= retries) throw error;
+      attempt += 1;
+      await sleep(backoffMs * attempt);
+    }
+  }
 }
 
 function getGatewayTimeoutMs() {
@@ -391,6 +429,199 @@ async function syncReadingSummary() {
   };
 }
 
+function toTrimmedArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeReadingProfile(response) {
+  const share =
+    response.shareInfo && typeof response.shareInfo === "object" ? response.shareInfo : {};
+  const preferTime = Array.isArray(response.preferTime)
+    ? response.preferTime.map(value => toNumber(value))
+    : [];
+
+  return {
+    totalReadTime: toNumber(response.totalReadTime),
+    readDays: toNumber(response.readDays),
+    dayAverageReadTime: toNumber(response.dayAverageReadTime),
+    compare: Number.isFinite(Number(response.compare)) ? Number(response.compare) : null,
+    preferCategory: toTrimmedArray(response.preferCategory).map(item => ({
+      title: item.categoryTitle || item.parentCategoryTitle || "",
+      parentTitle: item.parentCategoryTitle || "",
+      readingTime: toNumber(item.readingTime),
+      readingCount: toNumber(item.readingCount),
+    })),
+    preferTime,
+    preferTimeWord: response.preferTimeWord || "",
+    preferAuthor: toTrimmedArray(response.preferAuthor).map(item => ({
+      name: item.name || "",
+      count: toNumber(item.count),
+      readTime: item.readTime || "",
+    })),
+    preferPublisher: toTrimmedArray(response.preferPublisher).map(item => ({
+      name: item.name || "",
+      count: toNumber(item.count),
+    })),
+    readRate: Number.isFinite(Number(response.readRate)) ? Number(response.readRate) : null,
+    wrReadTime: toNumber(response.wrReadTime),
+    wrListenTime: toNumber(response.wrListenTime),
+    readStat: toTrimmedArray(response.readStat).map(item => ({
+      stat: item.stat || "",
+      counts: item.counts || "",
+    })),
+    registTime: toNumber(response.registTime),
+    medalsCount: toTrimmedArray(response.medals).length,
+    readCount: Number.isFinite(Number(share.hadReadingCount))
+      ? Number(share.hadReadingCount)
+      : null,
+    finishedCount: Number.isFinite(Number(share.finishReadingCount))
+      ? Number(share.finishReadingCount)
+      : null,
+    readIds: toTrimmedArray(share.hadReadingBookIds).map(String),
+    finishedIds: toTrimmedArray(share.finishReadingBookIds).map(String),
+    readLongest: toTrimmedArray(response.readLongest)
+      .slice(0, 10)
+      .map(item => ({
+        bookId: item.book?.bookId || item.albumInfo?.albumId || "",
+        title: item.book?.title || item.albumInfo?.name || "",
+        author: item.book?.author || "",
+        readTime: toNumber(item.readTime),
+      })),
+  };
+}
+
+async function syncReadingProfile() {
+  const scopes = [{ id: "overall", payload: { mode: "overall" } }];
+  for (let year = READING_SUMMARY_START_YEAR; year <= READING_SUMMARY_END_YEAR; year += 1) {
+    scopes.push({ id: String(year), payload: { mode: "annually", baseTime: yearMidUnix(year) } });
+  }
+
+  let count = 0;
+  for (const scope of scopes) {
+    const response = await callWeReadGatewayWithRetry("/readdata/detail", scope.payload);
+    const payload = normalizeReadingProfile(response);
+    await prisma.wRReadingProfile.upsert({
+      where: { id: scope.id },
+      update: { payload },
+      create: { id: scope.id, payload },
+    });
+    count += 1;
+  }
+
+  console.log(`[sync][readingProfile(gateway)] success: scopes=${count}`);
+  return { scopes: scopes.map(scope => scope.id).join(","), count };
+}
+
+async function syncNotebooks() {
+  let lastSort;
+  let pages = 0;
+  let total = 0;
+  let totalNoteCount = 0;
+  let totalBookCount = 0;
+
+  for (;;) {
+    const payload = { count: 100 };
+    if (lastSort) payload.lastSort = lastSort;
+    const response = await callWeReadGatewayWithRetry("/user/notebooks", payload);
+    pages += 1;
+    totalBookCount = toNumber(response.totalBookCount, totalBookCount);
+    totalNoteCount = toNumber(response.totalNoteCount, totalNoteCount);
+
+    const books = toTrimmedArray(response.books);
+    for (const entry of books) {
+      const bookId = String(entry.bookId || entry.book?.bookId || "");
+      if (!bookId) continue;
+      const doc = {
+        bookId,
+        reviewCount: toNumber(entry.reviewCount),
+        noteCount: toNumber(entry.noteCount),
+        bookmarkCount: toNumber(entry.bookmarkCount),
+        sort: toNumber(entry.sort),
+      };
+      await prisma.wRNotebook.upsert({
+        where: { id: bookId },
+        update: doc,
+        create: { id: bookId, ...doc },
+      });
+      total += 1;
+    }
+
+    const nextLastSort = books.length ? toNumber(books[books.length - 1].sort) : 0;
+    if (
+      Number(response.hasMore) !== 1 ||
+      !nextLastSort ||
+      nextLastSort === lastSort ||
+      pages >= 20
+    ) {
+      break;
+    }
+    lastSort = nextLastSort;
+  }
+
+  console.log(
+    `[sync][notebooks(gateway)] success: books=${total}, totalBookCount=${totalBookCount}, totalNoteCount=${totalNoteCount}, pages=${pages}`,
+  );
+  return { pages, total, totalBookCount, totalNoteCount };
+}
+
+function normalizeReadInfo(bookId, response) {
+  const detail =
+    response.readDetail && typeof response.readDetail === "object" ? response.readDetail : {};
+  return {
+    id: bookId,
+    bookId,
+    readingTime: toNumber(response.readingTime ?? detail.totalReadingTime),
+    totalReadDay: toNumber(response.totalReadDay ?? detail.totalReadDay),
+    continueReadDays: toNumber(detail.continueReadDays),
+    beginReadingDate: toNumber(detail.beginReadingDate ?? response.readingBookDate),
+    lastReadingDate: toNumber(detail.lastReadingDate),
+    finishedDate: toNumberOrNull(response.finishedDate),
+    longestReadingTime: toNumber(detail.longestReadingTime),
+    longestReadingDate: toNumber(detail.longestReadingDate),
+    noteCount: toNumber(response.noteCount),
+    reviewCount: toNumber(response.reviewCount ?? detail.contentReviewCount),
+    underlineCount: toNumber(response.underlineCount),
+    markCount: toNumber(response.markCount),
+  };
+}
+
+async function syncBookReadInfo() {
+  const books = await prisma.wRBookShelt.findMany({ select: { bookId: true } });
+  let completed = 0;
+  let updated = 0;
+  let failed = 0;
+
+  await mapWithConcurrency(books, READINFO_CONCURRENCY, async book => {
+    try {
+      const response = await callWeReadGatewayWithRetry("/book/readinfo", { bookId: book.bookId });
+      const doc = normalizeReadInfo(book.bookId, response);
+      const { id, ...updateData } = doc;
+      await prisma.wRBookReadInfo.upsert({
+        where: { id },
+        update: updateData,
+        create: doc,
+      });
+      updated += 1;
+    } catch (error) {
+      failed += 1;
+      const message = formatError(error).split("\n").filter(Boolean).slice(0, 2).join(" | ");
+      console.log(`[sync][bookReadInfo(gateway)] failed for bookId=${book.bookId}: ${message}`);
+      if (error && error.upgradeRequired) throw error;
+    } finally {
+      completed += 1;
+      if (books.length > 0 && (completed % 25 === 0 || completed === books.length)) {
+        console.log(`[sync][bookReadInfo(gateway)] completed ${completed}/${books.length}`);
+      }
+      if (READINFO_DELAY_MS > 0) await sleep(READINFO_DELAY_MS);
+    }
+  });
+
+  console.log(
+    `[sync][bookReadInfo(gateway)] success: books=${books.length}, updated=${updated}, failed=${failed}`,
+  );
+  return { books: books.length, updated, failed };
+}
+
 function formatError(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -401,36 +632,74 @@ async function main() {
   console.log(
     "[sync] Backup reminder: keep a fresh raw export under .db-backups/ before data-changing syncs.",
   );
-
-  try {
-    const result = await syncBookshelf();
-    const details = `books=${result.bookCount}, albums=${result.albumCount}, mp=${result.hasMp ? 1 : 0}, created=${result.created}, updated=${result.updated}, progressTargets=${result.progressTargets}, progressUpdated=${result.progressUpdated}, progressFailed=${result.progressFailed}, syncTime=${result.syncTime}`;
-    console.log(`[sync][bookshelf(gateway)] success: ${details}`);
-    steps.push({ step: "bookshelf", ok: true, details });
-  } catch (error) {
-    const message = formatError(error);
-    console.log(`[sync][bookshelf(gateway)] failed: ${message}`);
-    steps.push({ step: "bookshelf", ok: false, error: message });
-    if (error && error.upgradeRequired) {
-      console.log("[sync] Stopped because the WeRead skill gateway requires an upgrade.");
-      process.exitCode = 1;
-      return;
-    }
+  if (SYNC_SKIP.size > 0) {
+    console.log(`[sync] Skipping steps: ${Array.from(SYNC_SKIP).join(",")}`);
   }
 
-  try {
-    const result = await syncReadingSummary();
-    const details = `years=${result.years}, months=${result.months}, total=${result.total}, created=${result.created}, updated=${result.updated}, skipped=${result.skipped}, syncTime=${result.syncTime}`;
-    console.log(`[sync][readingSummary(gateway-monthly)] success: ${details}`);
-    steps.push({ step: "readingSummary", ok: true, details });
-  } catch (error) {
-    const message = formatError(error);
-    console.log(`[sync][readingSummary(gateway-monthly)] failed: ${message}`);
-    steps.push({ step: "readingSummary", ok: false, error: message });
-    if (error && error.upgradeRequired) {
-      console.log("[sync] Stopped because the WeRead skill gateway requires an upgrade.");
+  const runStep = async (step, label, run, describe) => {
+    if (SYNC_SKIP.has(step)) {
+      console.log(`[sync][${label}] skipped`);
+      steps.push({ step, ok: true, details: "skipped" });
+      return true;
     }
-  }
+    try {
+      const result = await run();
+      const details = describe(result);
+      console.log(`[sync][${label}] success: ${details}`);
+      steps.push({ step, ok: true, details });
+      return true;
+    } catch (error) {
+      const message = formatError(error);
+      console.log(`[sync][${label}] failed: ${message}`);
+      steps.push({ step, ok: false, error: message });
+      if (error && error.upgradeRequired) {
+        console.log("[sync] Stopped because the WeRead skill gateway requires an upgrade.");
+        process.exitCode = 1;
+        return false;
+      }
+      return true;
+    }
+  };
+
+  const continued = await runStep(
+    "bookshelf",
+    "bookshelf(gateway)",
+    syncBookshelf,
+    result =>
+      `books=${result.bookCount}, albums=${result.albumCount}, mp=${result.hasMp ? 1 : 0}, created=${result.created}, updated=${result.updated}, progressTargets=${result.progressTargets}, progressUpdated=${result.progressUpdated}, progressFailed=${result.progressFailed}, syncTime=${result.syncTime}`,
+  );
+  if (!continued) return;
+
+  await runStep(
+    "readingSummary",
+    "readingSummary(gateway-monthly)",
+    syncReadingSummary,
+    result =>
+      `years=${result.years}, months=${result.months}, total=${result.total}, created=${result.created}, updated=${result.updated}, skipped=${result.skipped}, syncTime=${result.syncTime}`,
+  );
+
+  const afterProfile = await runStep(
+    "readingProfile",
+    "readingProfile(gateway)",
+    syncReadingProfile,
+    result => `scopes=${result.count} (${result.scopes})`,
+  );
+  if (!afterProfile) return;
+
+  await runStep(
+    "notebooks",
+    "notebooks(gateway)",
+    syncNotebooks,
+    result =>
+      `books=${result.total}, totalBookCount=${result.totalBookCount}, totalNoteCount=${result.totalNoteCount}, pages=${result.pages}`,
+  );
+
+  await runStep(
+    "bookReadInfo",
+    "bookReadInfo(gateway)",
+    syncBookReadInfo,
+    result => `books=${result.books}, updated=${result.updated}, failed=${result.failed}`,
+  );
 
   const ok = steps.every(step => step.ok);
   console.log(`[sync] Done. overall=${ok ? "success" : "partial-failure"}`);

@@ -1,0 +1,206 @@
+[
+  {
+    "date": "2027-01-01",
+    "type": "holiday",
+    "holidayname": "元旦",
+    "highway_free": false
+  },
+  {
+    "date": "2027-01-02",
+    "type": "holiday",
+    "holidayname": "元旦",
+    "highway_free": false
+  },
+  {
+    "date": "2027-01-03",
+    "type": "holiday",
+    "holidayname": "元旦",
+    "highway_free": false
+  },
+  {
+    "date": "2027-02-05",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-06",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-07",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-08",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-09",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-10",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-11",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-12",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-02-13",
+    "type": "holiday",
+    "holidayname": "春节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-01-31",
+    "type": "adjusttowork",
+    "holidayname": "春节调班",
+    "highway_free": false
+  },
+  {
+    "date": "2027-02-14",
+    "type": "adjusttowork",
+    "holidayname": "春节调班",
+    "highway_free": false
+  },
+  {
+    "date": "2027-04-03",
+    "type": "holiday",
+    "holidayname": "清明节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-04-04",
+    "type": "holiday",
+    "holidayname": "清明节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-04-05",
+    "type": "holiday",
+    "holidayname": "清明节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-01",
+    "type": "holiday",
+    "holidayname": "劳动节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-02",
+    "type": "holiday",
+    "holidayname": "劳动节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-03",
+    "type": "holiday",
+    "holidayname": "劳动节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-04",
+    "type": "holiday",
+    "holidayname": "劳动节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-05",
+    "type": "holiday",
+    "holidayname": "劳动节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-05-08",
+    "type": "adjusttowork",
+    "holidayname": "劳动节调班",
+    "highway_free": false
+  },
+  {
+    "date": "2027-06-09",
+    "type": "holiday",
+    "holidayname": "端午节",
+    "highway_free": false
+  },
+  {
+    "date": "2027-09-15",
+    "type": "holiday",
+    "holidayname": "中秋节",
+    "highway_free": false
+  },
+  {
+    "date": "2027-10-01",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-02",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-03",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-04",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-05",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-06",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-10-07",
+    "type": "holiday",
+    "holidayname": "国庆节",
+    "highway_free": true
+  },
+  {
+    "date": "2027-09-26",
+    "type": "adjusttowork",
+    "holidayname": "国庆节调班",
+    "highway_free": false
+  },
+  {
+    "date": "2027-10-09",
+    "type": "adjusttowork",
+    "holidayname": "国庆节调班",
+    "highway_free": false
+  }
+]

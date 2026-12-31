@@ -1,6 +1,7 @@
 import DashboardPage from "@/components/dashboard/board";
 import { verifySession } from "@/lib/dal";
 import { redirect } from "next/navigation";
+import { ToolHeader } from "../utils/tool-header";
 
 export default async function BoardPage() {
   const user = await verifySession();
@@ -9,5 +10,17 @@ export default async function BoardPage() {
     redirect("/utils/status");
   }
 
-  return <DashboardPage />;
+  // Match the API's opt-in values. Only send the effective boolean to the client.
+  const enabled = ["1", "true", "yes", "on"].includes(
+    (process.env.WEREAD_DASHBOARD_SYNC_ENABLED ?? "").trim().toLowerCase(),
+  );
+
+  return (
+    <>
+      <ToolHeader title="同步微信读书">
+        通过微信读书技能网关更新书架、阅读进度和每日阅读时长。
+      </ToolHeader>
+      <DashboardPage enabled={enabled} />
+    </>
+  );
 }

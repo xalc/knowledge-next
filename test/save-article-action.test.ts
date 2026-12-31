@@ -5,26 +5,30 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
+// Hoist mock references so vi.mock factories (which run before imports/initializers) can access them
+const { mockVerifySession, mockPrisma } = vi.hoisted(() => ({
+  mockVerifySession: vi.fn(),
+  mockPrisma: {
+    postContent: {
+      update: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+    },
+    post: {
+      update: vi.fn(),
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      delete: vi.fn(),
+    },
+  },
+}));
+
 // Mock @/lib/dal (verifySession)
-const mockVerifySession = vi.fn();
 vi.mock("@/lib/dal", () => ({
   verifySession: mockVerifySession,
 }));
 
 // Mock @/lib/prisma
-const mockPrisma = {
-  postContent: {
-    update: vi.fn(),
-    create: vi.fn(),
-    delete: vi.fn(),
-  },
-  post: {
-    update: vi.fn(),
-    create: vi.fn(),
-    findUnique: vi.fn(),
-    delete: vi.fn(),
-  },
-};
 vi.mock("@/lib/prisma", () => ({
   prisma: mockPrisma,
 }));

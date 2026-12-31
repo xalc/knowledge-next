@@ -10,6 +10,7 @@ const withPWA = require("next-pwa")({
 });
 
 const nextConfig = {
+  devIndicators: false,
   transpilePackages: ["next-mdx-remote"],
   images: {
     remotePatterns: [

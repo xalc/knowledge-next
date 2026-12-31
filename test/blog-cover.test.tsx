@@ -1,0 +1,65 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { BlogCover, BlogCoverFallback } from "@/components/blogs/blog-cover";
+
+describe("文章封面", () => {
+  it("加载中或加载失败时显示首字占位，不破坏列表对齐", () => {
+    const { container } = render(
+      <BlogCover
+        src="/images/lake.webp"
+        className="aspect-[2/1] w-40"
+        sizes="160px"
+        fallbackTitle="修心的一周"
+      />,
+    );
+    expect(screen.getByText("修")).toBeInTheDocument();
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    fireEvent.error(img!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("修")).toBeInTheDocument();
+  });
+
+  it("没有封面文字时加载失败后卸载封面", () => {
+    const { container } = render(
+      <BlogCover src="/images/lake.webp" className="aspect-[2/1] w-40" sizes="160px" />,
+    );
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("无封面文章使用首字占位", () => {
+    render(<BlogCoverFallback title="Next.js 15 Cache 策略" />);
+    expect(screen.getByText("N")).toBeInTheDocument();
+  });
+
+  it("首字占位在浅色与深色使用不同的文字对比度", () => {
+    render(<BlogCoverFallback title="测试文章" />);
+    expect(screen.getByText("测")).toHaveClass("text-brand/80", "dark:text-brand/65");
+  });
+
+  it("加载失败后更换有效 src 会重新加载并恢复封面", () => {
+    const { container, rerender } = render(
+      <BlogCover
+        src="/images/missing.webp"
+        className="aspect-[2/1] w-40"
+        sizes="160px"
+        fallbackTitle="修心的一周"
+      />,
+    );
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+
+    rerender(
+      <BlogCover
+        src="/images/lake.webp"
+        className="aspect-[2/1] w-40"
+        sizes="160px"
+        fallbackTitle="修心的一周"
+      />,
+    );
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toContain("lake.webp");
+  });
+});

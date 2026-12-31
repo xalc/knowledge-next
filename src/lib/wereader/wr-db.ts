@@ -1,8 +1,8 @@
-import { COOKIES_TOKENS, READING_TIME_SYNC_KEY } from "./constant";
+import { READING_TIME_SYNC_KEY } from "./constant";
 import { prisma } from "@/lib/prisma";
 import { unstable_cache } from "next/cache";
 
-import moment from "moment";
+import { readingDate, readingYearStart } from "./calendar";
 
 type ReadingSummaryRow = {
   id: string;
@@ -14,28 +14,6 @@ type ReadingSummaryResult = {
   lastSyncTime: string;
 };
 
-export async function getWRToken(): Promise<string> {
-  try {
-    const cookies = await prisma.wRMeta.findUnique({
-      where: { keyName: COOKIES_TOKENS },
-    });
-    return cookies?.keyValue ?? "";
-  } catch (e) {
-    console.error(e);
-    return "";
-  }
-}
-
-export async function updateWRToken(token: string) {
-  try {
-    await prisma.wRMeta.update({
-      where: { keyName: COOKIES_TOKENS },
-      data: { keyValue: token },
-    });
-  } catch (e) {
-    console.error(e);
-  }
-}
 export const getRecentBooks = unstable_cache(
   async () => {
     try {
@@ -98,10 +76,8 @@ export const getReadingSummary = unstable_cache(
 );
 
 const buildSummaryFromBooksByYear = async (year: number) => {
-  const firstDayUnix = moment(String(year)).startOf("year").unix();
-  const nextYearFirstDayUnix = moment(String(year + 1))
-    .startOf("year")
-    .unix();
+  const firstDayUnix = readingYearStart(year).unix();
+  const nextYearFirstDayUnix = readingYearStart(year + 1).unix();
 
   const books = await prisma.wRBookShelt.findMany({
     select: {
@@ -122,10 +98,10 @@ const buildSummaryFromBooksByYear = async (year: number) => {
       Number(progress.updateTime) > 0 ? Number(progress.updateTime) : Number(book.readUpdateTime);
 
     if (!Number.isFinite(updateTime) || updateTime <= 0) return;
-    if (updateTime <= firstDayUnix || updateTime >= nextYearFirstDayUnix) return;
+    if (updateTime < firstDayUnix || updateTime >= nextYearFirstDayUnix) return;
 
     const readingSeconds = Number(progress.readingTime) || 0;
-    const dayId = String(moment.unix(updateTime).startOf("day").unix());
+    const dayId = String(readingDate(updateTime).startOf("day").unix());
     dayMap.set(dayId, (dayMap.get(dayId) || 0) + Math.max(0, readingSeconds));
     lastSyncTime = Math.max(lastSyncTime, updateTime);
   });
@@ -134,22 +110,20 @@ const buildSummaryFromBooksByYear = async (year: number) => {
     .map(([id, readingSeconds]) => ({ id, readingSeconds }))
     .sort((a, b) => Number(a.id) - Number(b.id));
 
-  return { yearSummary, lastSyncTime: String(lastSyncTime || 0) };
+  return { yearSummary, lastSyncTime: String(lastSyncTime || 0), estimated: true };
 };
 
 export async function getReadingSummaryByYear(year: number) {
-  const lastDay = moment(String(year)).startOf("year").subtract(1, "day").unix();
-  const nextYearFirstDay = moment(String(year + 1))
-    .startOf("year")
-    .unix();
+  const firstDay = readingYearStart(year).unix();
+  const nextYearFirstDay = readingYearStart(year + 1).unix();
   const { summarys, lastSyncTime } = await getReadingSummary();
   const yearSummary = summarys.filter(summary => {
     const id = Number(summary.id);
-    return id > lastDay && id < nextYearFirstDay;
+    return id >= firstDay && id < nextYearFirstDay;
   });
 
   if (yearSummary.length > 0) {
-    return { yearSummary, lastSyncTime };
+    return { yearSummary, lastSyncTime, estimated: false };
   }
 
   return await buildSummaryFromBooksByYear(year);

@@ -208,9 +208,9 @@ const Tiptap = () => {
   }
 
   return (
-    <div className="container mx-auto max-w-[720px] px-6 py-8">
-      {/* 顶部操作栏：只有发布和清空 */}
-      <div className="mb-6 flex items-center justify-end gap-2">
+    <div className="site-width !max-w-[48rem] py-10 md:py-16">
+      <div className="mb-8 flex items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold">写文章</h1>
         <Button variant="ghost" size="sm" onClick={reset} className="text-muted-foreground">
           <Trash2 className="mr-1 h-4 w-4" />
           清空
@@ -230,15 +230,15 @@ const Tiptap = () => {
         </Button>
       </div>
 
-      {/* 编辑器区域：带边框的写作卡片 */}
-      <div className="rounded-lg border bg-background">
+      <div className="border-t">
         {/* 标题 */}
-        <div className="px-6 pt-6">
+        <div className="pt-8">
           <input
             value={metaValue.title}
             onChange={e => updateMeta("title", e.target.value)}
+            aria-label="文章标题"
             placeholder="标题"
-            className="w-full bg-transparent text-3xl font-bold leading-tight text-foreground outline-none placeholder:text-muted-foreground/40"
+            className="page-title w-full bg-transparent text-foreground outline-none placeholder:text-muted-foreground/40"
             autoComplete="off"
           />
         </div>
@@ -248,12 +248,12 @@ const Tiptap = () => {
         <ImageBlockMenu editor={editor} />
 
         {/* 工具栏 */}
-        <div className="sticky top-0 z-30 mx-6 my-3 rounded-md border bg-background/80 px-3 py-2 backdrop-blur">
+        <div className="sticky top-[76px] z-30 my-5">
           <EditorToolbar editor={editor} />
         </div>
 
         {/* 正文 */}
-        <div className="px-6 pb-6">
+        <div className="min-h-60 pb-6 leading-[1.9] [overflow-wrap:anywhere]">
           <EditorContent editor={editor} />
         </div>
       </div>

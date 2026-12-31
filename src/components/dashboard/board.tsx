@@ -1,248 +1,222 @@
 "use client";
+
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  BookOpen,
+  ChartNoAxesColumn,
+  Loader2,
+  LockKeyhole,
+  RefreshCw,
+  UnlockKeyhole,
+} from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { useToast } from "@/hooks/use-toast";
-import { Toaster } from "@/components/ui/toaster";
 
-export default function DashboardPage() {
-  const { toast } = useToast();
-  const captureCommand = "mitmdump -s scripts/weread_cookie_capture.py --set block_global=false";
-  const macIpCommand = "ifconfig en0 | grep \"inet \" | awk '{print $2}'";
-  const cookieFormat = "wr_vid=<VID>; wr_skey=<SKEY>; wr_fp=<WR_FP>; wr_theme=white";
+const targets = [
+  { key: "bookshelf", label: "书架与阅读进度", href: "/reading", icon: BookOpen },
+  { key: "readingSummary", label: "每日阅读时长", href: "/reading/stats", icon: ChartNoAxesColumn },
+];
 
-  const maskSensitive = (text: string) =>
-    text
-      .replace(/(wr_skey=)([^;\s]+)/gi, "$1***")
-      .replace(/(skey["'=: ]+)([^"'\s,}]+)/gi, "$1***")
-      .replace(/(wr_vid=)([^;\s]+)/gi, "$1***")
-      .replace(/(vid["'=: ]+)([^"'\s,}]+)/gi, "$1***");
+const messages = {
+  ready: "",
+  loading: "正在同步，请保持页面打开",
+  complete: "同步完成",
+  partial: "部分数据未能同步，请查看执行日志",
+  skipped: "服务器已关闭写入，本次同步已跳过",
+  unauthorized: "登录已失效或当前账号无权限",
+  failed: "同步失败，请查看执行日志",
+  unknown: "未收到完整结果，请先核对数据再重试",
+};
 
-  const [data, setData] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [cookies, setCookies] = useState("");
-  const [updatingCookies, setUpdatingCookies] = useState(false);
-  const [cookieStatus, setCookieStatus] = useState<"idle" | "checking" | "valid" | "invalid">(
-    "idle",
-  );
-  const [cookieMessage, setCookieMessage] = useState("");
-  const handleStream = async () => {
-    setLoading(true);
-    const response = await fetch("/api/dashboard");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let accumulatedData = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+type Outcome = {
+  state: keyof typeof messages;
+  steps?: { step: string; ok: boolean; missingProgress?: number }[];
+};
 
-      accumulatedData += decoder.decode(value);
-      setData(maskSensitive(accumulatedData));
+function readOutcome(log: string): Outcome {
+  if (log.startsWith("[SYNC] Unauthorized")) return { state: "unauthorized" };
+  if (log.includes("[SYNC][FATAL]")) return { state: "failed" };
+  const marker = "[SYNC][RESULT] ";
+  const index = log.lastIndexOf(marker);
+  if (index === -1) return { state: "unknown" };
+  try {
+    const result = JSON.parse(log.slice(index + marker.length));
+    if (result.skipped === true) return { state: "skipped" };
+    if (typeof result.ok !== "boolean" || !Array.isArray(result.steps)) return { state: "unknown" };
+    const steps = targets.flatMap(({ key }) => {
+      const item = result.steps.find(entry => entry?.step === key && typeof entry.ok === "boolean");
+      if (!item) return [];
+      // The gateway may report a completed bookshelf step with individual progress failures.
+      const missingProgress = Number(/\bprogressFailed=(\d+)/.exec(item.details)?.[1] ?? 0);
+      return [{ step: key, ok: item.ok, missingProgress }];
+    });
+    if (!result.ok || steps.some(step => !step.ok || step.missingProgress > 0)) {
+      return { state: steps.some(step => step.ok) ? "partial" : "failed", steps };
     }
-    setLoading(false);
-  };
+    return { state: steps.length === targets.length ? "complete" : "unknown", steps };
+  } catch {
+    return { state: "unknown" };
+  }
+}
 
-  const handleUpdateCookies = async () => {
-    setUpdatingCookies(true);
-    // TODO: Implement cookie update logic, e.g., API call
+export default function DashboardPage({ enabled }: { enabled: boolean }) {
+  const [log, setLog] = useState("");
+  const [outcome, setOutcome] = useState<Outcome>({ state: "ready" });
+  const { state, steps } = outcome;
+  const loading = state === "loading";
+  const canWrite = enabled && state !== "skipped";
+  const Lock = canWrite ? UnlockKeyhole : LockKeyhole;
+
+  async function handleStream() {
+    if (!canWrite || loading) return;
+    setOutcome({ state: "loading" });
+    setLog("");
     try {
-      const response = await fetch("/api/update-cookies", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ cookies }),
-      });
-      if (response.ok) {
-        // Optionally, provide feedback to the user
-        console.log("Cookies updated successfully");
-        setCookies("");
-        setCookieStatus("idle");
-        setCookieMessage("已更新并自动清空输入");
-        toast({
-          title: "成功",
-          description: "Cookies 更新成功，已自动清空输入。",
-        });
-      } else {
-        console.error("Failed to update cookies");
-        toast({
-          variant: "destructive",
-          title: "失败",
-          description: "Cookies 更新失败，请查看控制台获取更多信息。",
-        });
+      const response = await fetch("/api/dashboard", { cache: "no-store" });
+      if (response.status === 401 || response.status === 403) {
+        setOutcome({ state: "unauthorized" });
+        return;
       }
-    } catch (error) {
-      console.error("Error updating cookies:", error);
-      toast({
-        variant: "destructive",
-        title: "错误",
-        description: "更新 Cookies 时发生错误，请查看控制台获取更多信息。",
-      });
-    }
-    setUpdatingCookies(false);
-  };
-
-  const handleValidateCookies = async () => {
-    if (!cookies) return;
-    setCookieStatus("checking");
-    setCookieMessage("");
-    try {
-      const response = await fetch("/api/wereader/validate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ cookies }),
-      });
-      const result = await response.json();
-      if (result.ok) {
-        setCookieStatus("valid");
-        setCookieMessage("验证通过");
-        toast({
-          title: "验证通过",
-          description: "Cookie 有效，可以更新。",
-        });
-      } else {
-        setCookieStatus("invalid");
-        setCookieMessage(result.error || "验证失败");
-        toast({
-          variant: "destructive",
-          title: "验证失败",
-          description: result.error || "Cookie 无效或已过期。",
-        });
+      if (!response.ok || !response.body) {
+        setLog(response.ok ? "服务器未返回数据流。" : `请求失败（HTTP ${response.status}）`);
+        setOutcome({ state: "unknown" });
+        return;
       }
-    } catch (error) {
-      setCookieStatus("invalid");
-      setCookieMessage("验证请求失败");
-      toast({
-        variant: "destructive",
-        title: "验证失败",
-        description: "验证请求失败，请查看控制台。",
-      });
-      console.error("Error validating cookies:", error);
-    }
-  };
 
-  const handleCopy = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast({
-        title: "已复制",
-        description: `${label} 已复制到剪贴板。`,
-      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        setLog(text);
+      }
+      text += decoder.decode();
+      setLog(text);
+      setOutcome(readOutcome(text));
     } catch (error) {
-      console.error(`Copy ${label} failed:`, error);
-      toast({
-        variant: "destructive",
-        title: "复制失败",
-        description: `请手动复制${label}。`,
-      });
+      const reason = error instanceof Error ? error.message : String(error);
+      setLog(previous => `${previous}\n连接中断，${reason}`.trim());
+      setOutcome({ state: "unknown" });
     }
-  };
+  }
 
   return (
-    <div className="container mx-auto space-y-8 p-4">
-      <div className="rounded-lg border p-6 shadow-md">
-        <h1 className="mb-4 text-2xl font-semibold">同步微信读书数据</h1>
-        <Button onClick={handleStream} disabled={loading} className="w-full sm:w-auto">
-          {loading ? "同步中..." : "立即同步"}
-        </Button>
-        {data && (
-          <div className="mt-6">
-            <h2 className="mb-2 text-lg font-medium">同步结果:</h2>
-            <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-gray-100 p-4 text-sm dark:bg-gray-800">
-              {data}
-            </pre>
+    <div className="grid min-w-0 items-start gap-12 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-16 xl:gap-20">
+      <section aria-label="后台同步" className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-5 rounded-xl bg-muted/70 p-5 sm:p-6">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+              <Lock aria-hidden className="size-5 text-brand" />
+              后台写入已{canWrite ? "开启" : "关闭"}
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {canWrite
+                ? "同步将更新数据库，请先确认已备份。"
+                : "可在服务器启用写入，或在本地同步。"}
+            </p>
           </div>
-        )}
-      </div>
-
-      <div className="rounded-lg border p-6 shadow-md">
-        <h2 className="mb-4 text-xl font-semibold">更新 Cookies</h2>
-        <Textarea
-          placeholder="在此处粘贴您的 Cookie..."
-          value={cookies}
-          onChange={e => {
-            setCookies(e.target.value);
-            setCookieStatus("idle");
-            setCookieMessage("");
-          }}
-          className="mb-4 min-h-[100px]"
-        />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button
-            onClick={handleValidateCookies}
-            disabled={!cookies || cookieStatus === "checking"}
-            className="w-full sm:w-auto"
-            variant="outline"
-          >
-            {cookieStatus === "checking" ? "验证中..." : "验证 Cookies"}
-          </Button>
-          <Button
-            onClick={handleUpdateCookies}
-            disabled={updatingCookies || !cookies || cookieStatus !== "valid"}
-            className="w-full sm:w-auto"
-          >
-            {updatingCookies ? "更新中..." : "更新 Cookies"}
-          </Button>
-          {cookieMessage && (
-            <span
-              className={`text-sm ${
-                cookieStatus === "valid" ? "text-emerald-600" : "text-red-600"
-              }`}
+          {state === "unauthorized" ? (
+            <Button asChild className="h-11 px-6 shadow-none">
+              <Link href="/auth/signin">重新登录</Link>
+            </Button>
+          ) : (
+            <Button
+              onClick={handleStream}
+              disabled={!canWrite || loading}
+              className="h-11 px-6 shadow-none"
             >
-              {cookieMessage}
-            </span>
+              {loading ? (
+                <Loader2 className="motion-safe:animate-spin" aria-hidden />
+              ) : (
+                <RefreshCw aria-hidden />
+              )}
+              {loading ? "同步中…" : "立即同步"}
+            </Button>
           )}
         </div>
-      </div>
-
-      <div className="rounded-lg border p-6 shadow-md">
-        <h2 className="mb-2 text-xl font-semibold">Cookie 获取指南（手机抓包）</h2>
-        <p className="mb-4 text-sm text-muted-foreground">
-          当 Cookie 失效时，按以下步骤重新抓取。脚本抓到有效 vid/skey
-          后会自动复制到剪贴板并自动退出。
-          页面不会展示你的本机绝对路径，同步日志会对敏感字段做脱敏显示。
+        <h2 className="mt-9 text-xl font-semibold">同步范围</h2>
+        <ul className="mt-3 divide-y border-y">
+          {targets.map(({ key, label, href, icon: Icon }) => {
+            const step = steps?.find(item => item.step === key);
+            return (
+              <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 py-2">
+                <Link
+                  href={href}
+                  className="flex min-h-11 items-center gap-3 font-medium hover:text-brand"
+                >
+                  <Icon className="size-5 text-muted-foreground" aria-hidden />
+                  {label}
+                </Link>
+                {steps && (
+                  <span
+                    className={
+                      step?.ok === false
+                        ? "text-sm text-destructive"
+                        : "text-sm text-muted-foreground"
+                    }
+                  >
+                    {!step
+                      ? "无结果"
+                      : !step.ok
+                        ? "失败"
+                        : step.missingProgress
+                          ? `${step.missingProgress} 本进度未更新`
+                          : "已完成"}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <p role="status" className="mt-5 text-sm leading-6 text-muted-foreground">
+          {messages[state]}
         </p>
-
-        <ol className="mb-4 list-decimal space-y-3 pl-5 text-sm">
-          <li>
-            启动抓包命令：
-            <div className="mt-2 break-all rounded-md bg-muted p-3 font-mono text-xs">
-              {captureCommand}
-            </div>
-            <Button
-              variant="outline"
-              className="mt-2"
-              onClick={() => handleCopy(captureCommand, "抓包命令")}
+        {(loading || log) && (
+          <details key={state} open={state !== "complete"} className="mt-3 rounded-lg border">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium">执行日志</summary>
+            <pre
+              role="log"
+              aria-label="同步执行日志"
+              aria-live="off"
+              aria-busy={loading}
+              tabIndex={0}
+              className="max-h-80 overflow-y-auto whitespace-pre-wrap break-all rounded-b-lg bg-muted px-4 py-3 text-xs leading-6"
             >
-              复制抓包命令
-            </Button>
-          </li>
-          <li>
-            获取 Mac IP 并配置手机 Wi-Fi 代理（服务器=Mac IP，端口=8080）：
-            <div className="mt-2 break-all rounded-md bg-muted p-3 font-mono text-xs">
-              {macIpCommand}
-            </div>
-            <Button
-              variant="outline"
-              className="mt-2"
-              onClick={() => handleCopy(macIpCommand, "IP 查询命令")}
-            >
-              复制 IP 查询命令
-            </Button>
-          </li>
-          <li>打开微信读书 App（书架/阅读页），触发 i.weread.qq.com 请求。</li>
-          <li>抓包成功后，直接粘贴剪贴板内容到上方输入框，先“验证 Cookies”再“更新 Cookies”。</li>
-          <li>抓包结束后，记得关闭手机代理。</li>
-        </ol>
-
-        <div className="rounded-md bg-muted p-3 text-xs">
-          <p className="mb-2 font-medium">标准 Cookie 格式</p>
-          <p className="break-all font-mono">{cookieFormat}</p>
-        </div>
-      </div>
-      <Toaster />
+              {log || "等待服务器响应…"}
+            </pre>
+          </details>
+        )}
+      </section>
+      <aside aria-label="同步策略" className="min-w-0">
+        <h2 className="mb-5 text-xl font-semibold">同步策略</h2>
+        <dl className="space-y-6 text-sm leading-6 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[13px] [&_code]:text-foreground [&_dd]:mt-1.5 [&_dd]:text-muted-foreground [&_dt]:font-semibold">
+          <div>
+            <dt>后台写入</dt>
+            <dd>
+              默认关闭。此时请求 <code>GET /api/dashboard</code> 会返回 <code>[SYNC][SKIPPED]</code>
+              。要启用写入，请在服务器设置
+              <code className="mt-2 block w-fit">WEREAD_DASHBOARD_SYNC_ENABLED=true</code>
+            </dd>
+          </div>
+          <div>
+            <dt>执行时限</dt>
+            <dd>后台同步最多运行 60 秒。耗时较长时，建议改用本地同步。</dd>
+          </div>
+          <div>
+            <dt>本地同步</dt>
+            <dd>
+              配置 <code>DATABASE_URL</code> 和 <code>WEREAD_API_KEY</code>{" "}
+              后，先备份数据库，再运行同步命令。
+            </dd>
+            <dd className="space-y-1.5 pt-1">
+              <code className="block w-fit">pnpm backup:db</code>
+              <code className="block w-fit">pnpm sync:weread:gateway</code>
+            </dd>
+          </div>
+        </dl>
+      </aside>
     </div>
   );
 }

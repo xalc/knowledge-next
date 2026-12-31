@@ -2,44 +2,43 @@
 
 import { signup } from "@/actions/auth";
 import { useActionState } from "react";
-import { Card, CardContent } from "../ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+
+const fields = [
+  { name: "name", label: "姓名", type: "text", autoComplete: "name" },
+  { name: "email", label: "邮箱", type: "email", autoComplete: "email" },
+  { name: "password", label: "密码", type: "password", autoComplete: "new-password" },
+] as const;
 
 export function SignupForm() {
   const [state, action, pending] = useActionState(signup, undefined);
   return (
-    <Card>
-      <CardContent>
-        <form action={action} className="space-y-12">
-          <div className="space-x-6">
-            <label htmlFor="name">Name</label>
-            <input id="name" name="name" placeholder="Name" />
+    <form action={action}>
+      <fieldset disabled className="space-y-5">
+        {fields.map(({ name, label, type, autoComplete }) => (
+          <div key={name} className="space-y-2">
+            <Label htmlFor={name}>{label}</Label>
+            <Input
+              id={name}
+              name={name}
+              type={type}
+              autoComplete={autoComplete}
+              className="h-11 bg-muted shadow-none"
+            />
+            {state?.errors?.[name]?.map(error => (
+              <p key={error} role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ))}
           </div>
-          {state?.errors?.name && <p>{state.errors.name}</p>}
-          <div className="space-x-6">
-            <label htmlFor="email">Email</label>
-            <input id="email" name="email" type="email" placeholder="Email" />
-          </div>
-          {state?.errors?.email && <p>{state.errors.email}</p>}
-          <div className="space-x-6">
-            <label htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" />
-          </div>
-          {state?.errors?.password && (
-            <div>
-              <p>Password must:</p>
-              <ul>
-                {state.errors.password.map(error => (
-                  <li key={error}>- {error}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <button disabled type="submit">
-            {pending ? "pending" : "sigh up"}
-          </button>
-          {state?.message && <p>{state.message}</p>}
-        </form>
-      </CardContent>
-    </Card>
+        ))}
+        <Button type="submit" className="h-11 w-full shadow-none">
+          {pending ? "注册中…" : "注册"}
+        </Button>
+        {state?.message && <p role="status">{state.message}</p>}
+      </fieldset>
+    </form>
   );
 }

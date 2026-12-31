@@ -10,6 +10,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Toaster } from "@/components/ui/toaster";
 import LocalServiceWorkerCleanup from "@/components/pwa/local-sw-cleanup";
 export const metadata: Metadata = {
+  verification: { google: "_lv6oskWRfi00Z3rjMkNWOr9jHofZIU71abSExDAeUs" },
   title: {
     default: "HunterX 博客 | 技术即工具",
     template: "%s | HunterX 博客",

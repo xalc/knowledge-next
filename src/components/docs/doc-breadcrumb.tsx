@@ -7,66 +7,52 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { DocNode } from "@/types/docs";
-import { getDocTree, findDocNodeBySlug } from "@/lib/docs";
+import { getDocTreeCached } from "@/lib/docs";
 import { Fragment } from "react";
+import Link from "next/link";
 
-interface DocBreadcrumbProps {
-  slug: string;
+function getTrail(nodes: DocNode[], slug: string): DocNode[] {
+  for (const node of nodes) {
+    if (node.type === "file" && node.slug === slug) return [node];
+    if (node.children) {
+      const trail = getTrail(node.children, slug);
+      if (trail.length) {
+        const overview = nodes.find(n => n.type === "file" && n.slug === node.slug);
+        return [overview ?? node, ...trail];
+      }
+    }
+  }
+  return [];
 }
 
-export function DocBreadcrumb({ slug }: DocBreadcrumbProps) {
-  const tree = getDocTree();
-  const currentNode = findDocNodeBySlug(tree, decodeURIComponent(slug));
-
-  if (!currentNode) return null;
-
-  const getAllNodes = (nodes: DocNode[]): DocNode[] => {
-    return nodes.reduce((acc: DocNode[], node) => {
-      if (node.type === "directory" && node.children) {
-        return [...acc, node, ...getAllNodes(node.children)];
-      }
-      return [...acc, node];
-    }, []);
-  };
-
-  const buildPathNodes = (node: DocNode, allNodes: DocNode[]): DocNode[] => {
-    const parent = allNodes.find(
-      n => n.type === "directory" && n.children?.some(child => child.slug === node.slug),
-    );
-
-    if (parent) {
-      return [...buildPathNodes(parent, allNodes), node];
-    }
-    return [node];
-  };
-
-  const allNodes = getAllNodes(tree);
-  const pathNodes = buildPathNodes(currentNode, allNodes);
-
+export async function DocBreadcrumb({ slug }: { slug: string }) {
+  const tree = await getDocTreeCached();
+  const trail = getTrail(tree, decodeURIComponent(slug));
+  if (!trail.length) return null;
   return (
-    <Breadcrumb>
+    <Breadcrumb aria-label="当前位置">
       <BreadcrumbList>
         <BreadcrumbItem>
-          <BreadcrumbLink href="/docs">Docs</BreadcrumbLink>
+          <BreadcrumbLink asChild>
+            <Link href="/docs">笔记</Link>
+          </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator />
-        {pathNodes.map((node, index) => {
-          const isLast = index === pathNodes.length - 1;
-          return (
-            <Fragment key={node.slug}>
-              <BreadcrumbItem>
-                {isLast ? (
-                  <BreadcrumbPage>{node.name}</BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink href={`/docs/${encodeURIComponent(node.slug)}`}>
-                    {node.name}
-                  </BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
-              {!isLast && <BreadcrumbSeparator />}
-            </Fragment>
-          );
-        })}
+        {trail.map((node, index) => (
+          <Fragment key={node.path}>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem className="max-w-full">
+              {index === trail.length - 1 ? (
+                <BreadcrumbPage>{node.name}</BreadcrumbPage>
+              ) : node.type === "file" ? (
+                <BreadcrumbLink asChild>
+                  <Link href={`/docs/${encodeURIComponent(node.slug)}`}>{node.name}</Link>
+                </BreadcrumbLink>
+              ) : (
+                <span>{node.name}</span>
+              )}
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
       </BreadcrumbList>
     </Breadcrumb>
   );

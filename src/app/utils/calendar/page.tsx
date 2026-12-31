@@ -1,16 +1,11 @@
-import { Calendar } from "@/components/calendar/calendar";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Calendar, type Holiday } from "@/components/calendar/calendar";
+import { ToolHeader } from "../tool-header";
 import fs from "fs/promises";
 import path from "path";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-type Holiday = {
-  date: string;
-  type: string;
-  holidayname: string;
-  highway_free: boolean;
-};
+export const metadata = { title: "节假日日历" };
 
 const HOLIDAY_DIR = path.join(process.cwd(), "public", "holidays");
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -68,7 +63,8 @@ async function getHolidays(yearParam?: string) {
     throw new Error("No holiday JSON file found in public directory");
   }
 
-  const currentYear = new Date().getFullYear();
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const currentYear = Number(today.slice(0, 4));
   const requestedYear = parseYear(yearParam);
   const defaultYear = availableYears.includes(currentYear)
     ? currentYear
@@ -78,7 +74,7 @@ async function getHolidays(yearParam?: string) {
 
   const jsonData = await readHolidayFileByYear(year);
   const holidays = JSON.parse(jsonData) as Holiday[];
-  return { holidays, year, availableYears };
+  return { holidays, year, availableYears, today };
 }
 
 export default async function CalendarPage({
@@ -87,62 +83,48 @@ export default async function CalendarPage({
   searchParams: Promise<{ year?: string }>;
 }) {
   const { year: yearParam } = await searchParams;
-  const { holidays, year, availableYears } = await getHolidays(yearParam);
+  const { holidays, year, availableYears, today } = await getHolidays(yearParam);
   const highwayFreeDays = holidays.filter(
     item => item.type === "holiday" && item.highway_free,
   ).length;
-  const description = `${year}年节假日日历，含法定节假日、调休上班及高速免费信息（高速免费共${highwayFreeDays}天）。`;
-
   return (
-    <Card className="border-0 p-0 shadow-none">
-      <CardHeader className="flex space-y-4">
-        <CardTitle className="self-center text-2xl">{year}年节假日日历</CardTitle>
-        <p className="self-center text-sm text-muted-foreground">{description}</p>
-        <div className="self-center">
-          <div className="inline-flex rounded-lg border p-1">
-            {availableYears.map(itemYear => (
-              <Link
-                key={itemYear}
-                href={`/utils/calendar?year=${itemYear}`}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-sm transition-colors",
-                  itemYear === year
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {itemYear}
-              </Link>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap justify-end gap-4 text-sm">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1">
-              <span className="font-medium text-red-500 dark:text-red-400">休</span>
-              <div className="h-3 w-3 rounded-full bg-red-500 dark:bg-red-400" />
-            </div>
-            <span>法定节假日</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1">
-              <span className="font-medium text-blue-500 dark:text-blue-400">班</span>
-              <div className="h-3 w-3 rounded-full bg-blue-500 dark:bg-blue-400" />
-            </div>
-            <span>调整上班</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1">
-              <span className="font-medium text-green-500 dark:text-green-400">免</span>
-              <div className="h-3 w-3 rounded-full bg-green-500 dark:bg-green-400" />
-            </div>
-            <span>高速免费</span>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Calendar holidays={holidays} year={year} />
-      </CardContent>
-    </Card>
+    <div className="site-width pb-16 pt-6 sm:pt-10">
+      <ToolHeader title={`${year} 年节假日日历`}>
+        本站收录 {holidays.filter(item => item.type === "holiday").length} 天假期，其中{" "}
+        {highwayFreeDays} 天高速免费。
+      </ToolHeader>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b pb-4">
+        <nav aria-label="选择年份" className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+          {availableYears.map(itemYear => (
+            <Link
+              key={itemYear}
+              href={`/utils/calendar?year=${itemYear}`}
+              aria-current={itemYear === year ? "page" : undefined}
+              className={cn(
+                "rounded-md px-5 py-2.5 text-sm transition-colors",
+                itemYear === year
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {itemYear}
+            </Link>
+          ))}
+        </nav>
+        <ul className="flex flex-wrap gap-x-3 gap-y-2 text-sm text-muted-foreground sm:gap-x-6">
+          <li>
+            <span className="mr-1 font-semibold text-brand">休</span>放假
+          </li>
+          <li>
+            <span className="mr-1 font-semibold text-blue-700 dark:text-blue-300">班</span>调班
+          </li>
+          <li>
+            <span className="mr-1 font-semibold text-emerald-700 dark:text-emerald-300">免</span>
+            高速免费
+          </li>
+        </ul>
+      </div>
+      <Calendar key={year} holidays={holidays} year={year} today={today} />
+    </div>
   );
 }

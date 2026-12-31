@@ -1,38 +1,111 @@
+import { ArrowDownWideNarrow, Grid2X2, List, Search } from "lucide-react";
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-export default function BooksSelector({ sort, setSort, filter, setFilter }) {
-  return (
-    <div className="hidden gap-4 sm:flex sm:flex-row sm:items-center sm:justify-between">
-      <Select value={filter} onValueChange={setFilter}>
-        <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder="选择分类" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            <SelectLabel>状态</SelectLabel>
-            <SelectItem value="all">全部书籍</SelectItem>
-            <SelectItem value="reading">在读</SelectItem>
-            <SelectItem value="finished">已读完</SelectItem>
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+import { cn } from "@/lib/utils";
 
-      <Select value={sort} onValueChange={setSort}>
-        <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder="排序方式" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="recent">最近阅读</SelectItem>
-          <SelectItem value="progress">阅读进度</SelectItem>
-        </SelectContent>
-      </Select>
+const filters = {
+  all: "全部",
+  reading: "在读",
+  finished: "已读完",
+};
+
+export type Filter = keyof typeof filters;
+
+type BooksSelectorProps = {
+  counts: Record<Filter, number>;
+  filter: Filter;
+  setFilter: (value: Filter) => void;
+  query: string;
+  setQuery: (value: string) => void;
+  sort: string;
+  setSort: (value: string) => void;
+  listView: boolean;
+  setListView: (list: boolean) => void;
+};
+
+export default function BooksSelector({
+  counts,
+  filter,
+  setFilter,
+  query,
+  setQuery,
+  sort,
+  setSort,
+  listView,
+  setListView,
+}: BooksSelectorProps) {
+  return (
+    <div className="flex flex-col-reverse gap-3 border-b min-[880px]:flex-row min-[880px]:items-center min-[880px]:justify-between">
+      <div className="flex gap-6 sm:gap-8" role="group" aria-label="阅读状态">
+        {(Object.keys(filters) as Filter[]).map(key => (
+          <button
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+            className={cn(
+              "-mb-px flex min-h-12 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm transition-colors sm:gap-2 sm:text-base min-[880px]:min-h-16",
+              filter === key
+                ? "border-current font-medium text-brand"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {filters[key]}
+            <span className="text-xs tabular-nums sm:text-sm">{counts[key]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 sm:gap-4">
+        <label className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 focus-within:ring-1 focus-within:ring-ring sm:px-3 min-[880px]:w-48 lg:w-56">
+          <Search
+            className="size-4 shrink-0 text-muted-foreground max-[355px]:hidden"
+            aria-hidden
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            aria-label="搜索书名或作者"
+            placeholder="书名或作者"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          />
+        </label>
+        <Select value={sort} onValueChange={setSort}>
+          <SelectTrigger
+            aria-label="排序方式"
+            className="h-10 w-auto shrink-0 gap-1 border-none px-0 shadow-none sm:gap-2"
+          >
+            <ArrowDownWideNarrow className="hidden size-4 sm:block" aria-hidden />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="recent">最近阅读</SelectItem>
+            <SelectItem value="progress">阅读进度</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="书架视图">
+          {[Grid2X2, List].map((Icon, index) => {
+            const label = index ? "列表视图" : "卡片视图";
+            return (
+              <button
+                key={label}
+                title={label}
+                aria-label={label}
+                aria-pressed={listView === Boolean(index)}
+                onClick={() => setListView(Boolean(index))}
+                className="grid size-10 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+              >
+                <Icon className="size-[18px]" aria-hidden />
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

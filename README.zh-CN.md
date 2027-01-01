@@ -44,7 +44,7 @@
 
 AI Post 用法与 MCP 配置见 [docs/ai-post.md](./docs/ai-post.md)。
 
-独立 Blog Publisher 包位于 [`packages/blog-publisher`](./packages/blog-publisher/README.md)，提供 `blog` CLI 与 `blog-publisher-mcp` stdio server；已有 MCP 配置仍可使用 `scripts/mcp-ai-post.mjs`。
+独立 Blog Publisher 包位于 [`packages/blog-publisher`](./packages/blog-publisher/README.md)，提供 `blog` CLI 与 `blog-publisher-mcp` stdio server；已有 MCP 配置仍可使用 `scripts/mcp-ai-post.mjs`。博客写作 Skill 统一维护在 [AI Portfolio](https://github.com/xalc/hunter-ai-portfolio/tree/main/skills/blog-publisher)，支持 Codex 与 WorkBuddy 安装使用。
 
 ### 安装与运行
 

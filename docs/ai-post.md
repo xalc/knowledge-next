@@ -185,7 +185,7 @@ newSlug: renamed-post
 
 ## 从对话准备文章与发布前审核
 
-配套 [Blog Publisher Skill](../skills/blog-publisher/SKILL.md) 覆盖从主题、读者问题、作者语气到 Markdown、封面、预检和草稿回读的完整流程。默认采用技术随笔的写法，依据用户提供的事实表达观察与思考；篇幅由主题决定。每篇新文章默认准备封面，正文按需要配图。已有文章或隐私素材须在授权范围内使用，上传前检查图片，因为 Blob 图片会公开。
+配套 [Blog Publisher Skill](https://github.com/xalc/hunter-ai-portfolio/tree/main/skills/blog-publisher) 覆盖从主题、读者问题、作者语气到 Markdown、封面、预检和草稿回读的完整流程。默认采用技术随笔的写法，依据用户提供的事实表达观察与思考；篇幅由主题决定。每篇新文章默认准备封面，正文按需要配图。Skill 的唯一维护与安装来源是 [AI Portfolio](https://github.com/xalc/hunter-ai-portfolio)，本项目继续维护 MCP/CLI、协议和服务端接口。已有文章或隐私素材须在授权范围内使用，上传前检查图片，因为 Blob 图片会公开。
 
 新建前搜索相近正式文章，并按拟用 slug 检查现有草稿；列表接口不包含全部未发布草稿，后台可用时再核对草稿列表。更新只需修改封面或摘要时，使用正文留空的元数据更新。保存前预检，保存后通过详情接口核对草稿 ID、状态、正文与封面，确认后将审核链接交给作者。
 

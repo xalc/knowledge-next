@@ -12,8 +12,11 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import Link from "next/link";
+import { adminNav } from "@/lib/site-nav";
 import { signoff } from "@/actions/auth";
 
 export default function UserProfile() {
@@ -37,6 +40,16 @@ export default function UserProfile() {
 
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{user?.name || "访客"}</DropdownMenuLabel>
+        {user && (
+          <>
+            {adminNav.map(item => (
+              <DropdownMenuItem key={item.href} asChild>
+                <Link href={item.href}>{item.label}</Link>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onClick={logInorOut}>{user ? "退出登录" : "登录"}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

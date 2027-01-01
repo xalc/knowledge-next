@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
   ArrowUpRight,
   Copy,
   Download,
@@ -292,12 +291,6 @@ export default function PostsDashboardPage({
             新文章和改动都先保存为草稿。只有确认发布后，读者才能看到更新。
           </p>
         </div>
-        <Button asChild variant="outline">
-          <Link href="/dashboard" className="gap-2">
-            <ArrowLeft className="h-4 w-4" />
-            微信读书同步
-          </Link>
-        </Button>
         <Button asChild variant="outline">
           <Link href="/blogs/new" className="gap-2">
             <FileText className="h-4 w-4" />

@@ -375,6 +375,7 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                   {rows.map(({ current: item, draft }) => {
                     const cover = getPostCover(item.slug, item.cover);
                     const chosen = item.id === active.current.id && (wide || !!selected);
+                    const listedAt = item.status === "draft" ? item.updatedAt : item.createdAt;
                     return (
                       <li key={item.id}>
                         <button
@@ -432,8 +433,9 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                               {draft && item.status !== "draft" && (
                                 <span className="text-brand">有草稿</span>
                               )}
-                              <time dateTime={item.updatedAt} className="tabular-nums">
-                                {dateLabel(item.updatedAt)}
+                              <time dateTime={listedAt} className="tabular-nums">
+                                {item.status === "draft" ? "草稿更新于 " : "发布于 "}
+                                {dateLabel(listedAt)}
                               </time>
                             </span>
                           </span>

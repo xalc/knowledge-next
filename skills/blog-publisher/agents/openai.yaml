@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blog Publisher"
+  short_description: "撰写技术博客、准备配图并提交待审核草稿"
+  default_prompt: "Use $blog-publisher to write or update a blog article, prepare a suitable cover, and submit a draft for author review when requested."

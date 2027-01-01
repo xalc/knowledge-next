@@ -5,11 +5,8 @@ description: A short summary of the post.
 tags:
   - notes
 cover: ./assets/cover.png
-source: authoring-workflow
-agent: codex
-model: optional-model-name
 ---
 
-Write the article in Markdown. Keep local images in this directory or a subdirectory, and put each local image on its own paragraph:
+Explain a technical idea through a concrete practice. Make the reader’s question clear, describe what you tried, share what you observed and thought about it, then state your conclusion. Use local images if helpful; put each image in its own paragraph.
 
-![Example image](./assets/example.png)
+Optional body illustration: add a real image reference only when needed.

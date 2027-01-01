@@ -36,7 +36,6 @@ Create `.env` with at least:
 
 Optional:
 
-- `DASHSCOPE_API_KEY`: required for `/api/greeting` (Qwen model)
 - `AI_POST_TOKEN`: Bearer token for the AI Post API and local MCP server
 - `AI_POST_USER_EMAIL`: existing user email that AI-published posts belong to
 

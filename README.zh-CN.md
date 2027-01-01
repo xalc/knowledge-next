@@ -36,7 +36,6 @@
 
 可选：
 
-- `DASHSCOPE_API_KEY`：`/api/greeting`（Qwen）接口需要
 - `AI_POST_TOKEN`：AI Post 发布接口与本地 MCP server 使用的 Bearer 令牌
 - `AI_POST_USER_EMAIL`：AI Post 发布文章归属的现有用户邮箱
 

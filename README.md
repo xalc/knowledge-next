@@ -44,7 +44,7 @@ Optional:
 
 See [docs/ai-post.md](./docs/ai-post.md) for AI Post usage and MCP setup.
 
-The standalone Blog Publisher package is in [`packages/blog-publisher`](./packages/blog-publisher/README.md). It provides a `blog` CLI and the `blog-publisher-mcp` stdio server; `scripts/mcp-ai-post.mjs` remains available for existing MCP configurations.
+The standalone Blog Publisher package is in [`packages/blog-publisher`](./packages/blog-publisher/README.md). It provides a `blog` CLI and the `blog-publisher-mcp` stdio server; `scripts/mcp-ai-post.mjs` remains available for existing MCP configurations. The agent authoring Skill is maintained in [AI Portfolio](https://github.com/xalc/hunter-ai-portfolio/tree/main/skills/blog-publisher), with installation instructions for Codex and WorkBuddy.
 
 ### Install & Run
 

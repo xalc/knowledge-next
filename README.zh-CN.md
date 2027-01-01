@@ -8,8 +8,8 @@
 
 - 通过 MCP 或 CLI 提交 Markdown 草稿，兼容旧 Tiptap 文章，在 `/dashboard/posts` 编辑、预览、恢复和审核发布
 - 文档/笔记：Markdown/MDX 渲染
-- 微信读书：书架同步与阅读统计（年度热力图 + KPI 卡片）
-- Dashboard 工具页（需登录）
+- 微信读书：书架与阅读统计（年度热力图 + KPI 卡片）
+- Dashboard 页面（需登录）：文章管理与导航总览
 - PWA 支持（`next-pwa`）
 
 ## 技术栈
@@ -36,9 +36,6 @@
 
 可选：
 
-- `DASHSCOPE_API_KEY`：`/api/greeting`（Qwen）接口需要
-- `WEREAD_API_KEY`：WeRead skill gateway 同步脚本需要
-- `WEREAD_DASHBOARD_SYNC_ENABLED`：Dashboard 触发微信读书写库的开关，默认关闭，仅 `true`、`1`、`yes` 或 `on` 时启用
 - `AI_POST_TOKEN`：AI Post 草稿接口与本地 MCP server 使用的 Bearer 令牌
 - `AI_POST_USER_EMAIL`：AI Post 发布文章归属的现有用户邮箱
 
@@ -65,11 +62,9 @@ pnpm lint
 pnpm format
 ```
 
-## 关于微信读书同步
+## 关于微信读书
 
-本项目定位为个人使用，微信读书写库通过 WeRead skill gateway 完成，需要配置 `WEREAD_API_KEY`。请不要把 token 提交到仓库里。
-
-Dashboard 触发的微信读书写库默认关闭，避免 Vercel Hobby 的 Serverless Function 超时；仅在部署环境能安全完成同步时设置 `WEREAD_DASHBOARD_SYNC_ENABLED=true`。
+微信读书数据由 WeRead skills 在站外完成同步。站点只通过 `/api/reading/insights` 读取 MongoDB 中已写入的 `WRBookShelt`、`WRReadingSummary`、`WRMeta`，并通过 `/api/skills/reading` 以工具形式暴露。站内不再提供同步触发、Dashboard 同步页面，也不依赖 `WEREAD_API_KEY`。
 
 ## License
 

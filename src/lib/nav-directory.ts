@@ -71,24 +71,12 @@ export const scatteredEntries: ScatteredGroup[] = [
   {
     area: "工具子页返回",
     file: "src/app/utils/tool-header.tsx",
-    links: [
-      { label: "工具箱", href: "/utils" },
-      { label: "管理后台", href: "/dashboard" },
-    ],
-  },
-  {
-    area: "后台页头",
-    file: "src/app/dashboard/page.tsx",
-    links: [
-      { label: "管理博客文章", href: "/dashboard/posts" },
-      { label: "阅读工具调试", href: "/utils/skills-reading" },
-    ],
+    links: [{ label: "工具箱", href: "/utils" }],
   },
   {
     area: "文章管理",
     file: "src/components/dashboard/posts.tsx",
     links: [
-      { label: "返回后台", href: "/dashboard" },
       { label: "旧草稿导出", href: "/blogs/new" },
       { label: "文章列表（预览入口）", href: "/blogs" },
     ],

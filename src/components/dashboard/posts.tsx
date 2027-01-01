@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
   ArrowUpRight,
   Copy,
   Download,
@@ -288,12 +287,6 @@ export default function PostsDashboardPage() {
             搜索、预览和导出文章，维护文章信息、发布状态及历史版本。
           </p>
         </div>
-        <Button asChild variant="outline">
-          <Link href="/dashboard" className="gap-2">
-            <ArrowLeft className="h-4 w-4" />
-            微信读书同步
-          </Link>
-        </Button>
         <Button asChild variant="outline">
           <Link href="/blogs/new" className="gap-2">
             <FileText className="h-4 w-4" />

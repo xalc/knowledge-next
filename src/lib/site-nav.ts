@@ -44,7 +44,6 @@ export const publicTools: PublicTool[] = [
 
 // 站长后台入口：只出现在登录后的头像菜单与后台页面中，不放公开工具箱。
 export const adminNav: SiteLink[] = [
-  { href: "/dashboard", label: "管理后台" },
   { href: "/dashboard/posts", label: "文章管理" },
   { href: "/dashboard/nav", label: "导航总览" },
 ];

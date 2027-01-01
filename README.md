@@ -8,8 +8,8 @@ Personal knowledge hub built with Next.js (App Router): blog, docs/notes, and We
 
 - Publish Markdown posts via MCP or CLI, read legacy Tiptap posts, and manage metadata or export content at `/dashboard/posts`
 - Docs/notes rendered from Markdown/MDX
-- WeRead bookshelf sync and reading stats (yearly heatmap + KPI cards)
-- Dashboard utilities (auth-protected)
+- WeRead bookshelf and reading stats (yearly heatmap + KPI cards)
+- Dashboard pages (auth-protected): post management and navigation overview
 - PWA support (via `next-pwa`)
 
 ## Tech Stack
@@ -37,8 +37,6 @@ Create `.env` with at least:
 Optional:
 
 - `DASHSCOPE_API_KEY`: required for `/api/greeting` (Qwen model)
-- `WEREAD_API_KEY`: required by the WeRead skill gateway sync client
-- `WEREAD_DASHBOARD_SYNC_ENABLED`: feature flag for dashboard-triggered WeRead writes; defaults to disabled and only runs when set to `true`, `1`, `yes`, or `on`
 - `AI_POST_TOKEN`: Bearer token for the AI Post API and local MCP server
 - `AI_POST_USER_EMAIL`: existing user email that AI-published posts belong to
 
@@ -65,11 +63,9 @@ pnpm lint
 pnpm format
 ```
 
-## Notes on WeRead Sync
+## Notes on WeRead
 
-This project is designed for personal use. WeRead writes use the WeRead skill gateway and require `WEREAD_API_KEY`. Do not commit tokens into the repo.
-
-Dashboard-triggered WeRead database writes are disabled by default to avoid long-running Vercel Hobby serverless executions. Set `WEREAD_DASHBOARD_SYNC_ENABLED=true` only when the deployment can safely finish the sync within the configured function duration.
+WeRead data is synced outside the app through WeRead skills. The site only reads the stored MongoDB collections (`WRBookShelt`, `WRReadingSummary`, `WRMeta`) via `/api/reading/insights` and exposes them as tools through `/api/skills/reading`. There is no in-app sync trigger, dashboard sync page, or `WEREAD_API_KEY` dependency.
 
 ## License
 

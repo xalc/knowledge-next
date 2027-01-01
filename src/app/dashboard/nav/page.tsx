@@ -17,11 +17,11 @@ export default async function NavOverviewPage() {
   return (
     <>
       <Link
-        href="/dashboard"
+        href="/dashboard/posts"
         className="mb-5 inline-flex min-h-10 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft aria-hidden className="size-4" />
-        管理后台
+        文章管理
       </Link>
       <header className="mb-10 sm:mb-12">
         <h1 className="font-literary text-[clamp(2.5rem,5vw,3.5rem)] font-bold leading-[1.1] tracking-[-0.03em]">

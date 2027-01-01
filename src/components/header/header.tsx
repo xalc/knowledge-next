@@ -5,24 +5,16 @@ import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { primaryNav } from "@/lib/site-nav";
 import { ModeToggle } from "./theme-selector";
 import UserProfile from "./profile";
 import { HeaderLogo } from "./header-logo";
 import SearchDialog from "./search-dialog";
 
-const routes = [
-  ["/", "首页"],
-  ["/blogs", "博客"],
-  ["/docs", "笔记"],
-  ["/reading", "读书"],
-  ["/utils", "工具箱"],
-  ["/about", "关于"],
-];
-
 export default function Header() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const navigation = routes.map(([href, label]) => {
+  const navigation = primaryNav.map(({ href, label }) => {
     const active = pathname === href || pathname.startsWith(href + "/");
     return (
       <Link

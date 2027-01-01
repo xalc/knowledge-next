@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ const mockPrisma = vi.hoisted(() => ({
   postRevision: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   postDraftRevision: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   postContent: { update: vi.fn() },
-  postDraft: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  postDraft: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   post: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("next/cache", () => ({ revalidateTag: mockRevalidateTag }));
 import {
   getManagedPost,
   listManagedPosts,
+  saveDraft,
   updateManagedPost,
   setManagedPostStatus,
   restoreManagedPostRevision,
@@ -33,6 +35,9 @@ import {
 } from "@/app/dashboard/actions";
 import { buildMarkdownExport } from "@/components/dashboard/markdown-export";
 import { collectLegacyDraft } from "@/components/dashboard/legacy-draft";
+import { buildIndex, noFilters } from "@/components/dashboard/post-index";
+import { GET as exportArticles } from "@/app/dashboard/posts/export/route";
+import { strFromU8, unzipSync } from "fflate";
 
 describe("dashboard article management", () => {
   beforeEach(() => {
@@ -84,20 +89,143 @@ describe("dashboard article management", () => {
       },
     ]);
 
-    const result = await listManagedPosts({ source: "mcp", from: "2026-12-30", page: 1 });
+    mockPrisma.postDraft.findMany.mockResolvedValue([]);
+    const result = await listManagedPosts();
 
     expect(mockPrisma.post.findMany).toHaveBeenCalledWith({
       where: { userId: "author-1" },
-      orderBy: { updatedAt: "desc" },
+      select: expect.objectContaining({ status: true, title: true }),
     });
+    expect(mockPrisma.postDraft.findMany).toHaveBeenCalledWith({
+      where: { userId: "author-1" },
+      select: expect.objectContaining({ title: true }),
+    });
+    expect(mockPrisma.post.findMany.mock.calls[0][0].select).not.toHaveProperty("postcontent");
+    expect(mockPrisma.postDraft.findMany.mock.calls[0][0].select).not.toHaveProperty("markdown");
     expect(result.ok).toBe(true);
-    expect(result.total).toBe(1);
-    expect(result.posts?.[0]).toMatchObject({
+    if (!result.ok) return;
+    const { entries } = buildIndex(
+      result.posts,
+      result.drafts,
+      { ...noFilters, source: "mcp", from: "2026-12-30" },
+      "all",
+      false,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0].current).toMatchObject({
       slug: "one",
       source: "mcp",
       tags: ["blog"],
     });
-    expect(result.sources).toEqual(["manual", "mcp"]);
+    expect(result.posts.map(post => post.source).sort()).toEqual(["manual", "mcp"]);
+  });
+
+  it("exports only the author's formal versions as a private ZIP and lists conversion warnings", async () => {
+    mockVerifySession.mockResolvedValueOnce({ isAuth: false });
+    expect((await exportArticles()).status).toBe(401);
+    expect(mockPrisma.post.findMany).not.toHaveBeenCalled();
+    mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
+    const article = {
+      title: "A",
+      description: "Summary",
+      slug: "Article",
+      metadata: { tags: [] },
+      createdAt: new Date("2026-01-01"),
+      updatedAt: new Date("2026-03-05"),
+      postcontent: { format: "markdown", markdown: "Formal body" },
+    };
+    mockPrisma.post.findMany.mockResolvedValue([
+      article,
+      {
+        ...article,
+        slug: "article",
+        status: "unpublished",
+        postcontent: {
+          content: {
+            type: "doc",
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "Old body" }] },
+              { type: "embed" },
+            ],
+          },
+        },
+      },
+      { ...article, slug: "../path" },
+    ]);
+    const response = await exportArticles();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("X-Post-Warnings")).toBe("1");
+    expect(response.headers.get("X-Post-Count")).toBe("3");
+    expect(mockPrisma.post.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "author-1" } }),
+    );
+    expect(mockPrisma.postDraft.findMany).not.toHaveBeenCalled();
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual([
+      "README.md",
+      "articles/Article.md",
+      "articles/___path.md",
+      "articles/article-2.md",
+    ]);
+    expect(strFromU8(files["articles/Article.md"])).toContain("Formal body");
+    const legacy = strFromU8(files["articles/article-2.md"]);
+    expect(legacy).toContain("Old body");
+    expect(legacy).toContain("conversion_warnings:");
+    expect(legacy).toContain('status: "unpublished"');
+    expect(strFromU8(files["README.md"])).toContain("请核对转换提示");
+  });
+
+  it("requires explicit conversion and approval for a lossy unchanged legacy body, writing only a draft", async () => {
+    mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
+    const id = "a".repeat(24);
+    const expectedUpdatedAt = "2026-12-01T00:00:00.000Z";
+    const input = {
+      id,
+      expectedUpdatedAt,
+      title: "Title",
+      description: "Summary",
+      slug: "Old-Path",
+      tags: [],
+      cover: "",
+      markdown: "Body",
+    };
+    const content = {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+        { type: "embed" },
+      ],
+    };
+    mockPrisma.post.findFirst.mockResolvedValue({
+      ...input,
+      metadata: { tags: [] },
+      createdAt: new Date(expectedUpdatedAt),
+      updatedAt: new Date(expectedUpdatedAt),
+      postcontent: { format: "tiptap", content },
+    });
+    expect((await saveDraft(input)).ok).toBe(true);
+    expect(mockPrisma.postDraft.create.mock.calls[0][0].data).toMatchObject({
+      format: "tiptap",
+      content,
+    });
+    const convert = { ...input, convertToMarkdown: true };
+    expect(await saveDraft(convert)).toMatchObject({
+      ok: false,
+      message: "请先确认旧文转换风险。",
+    });
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledTimes(1);
+    expect((await saveDraft({ ...convert, allowLossy: true })).ok).toBe(true);
+    expect(mockPrisma.postDraft.create.mock.calls[1][0].data).toMatchObject({
+      format: "markdown",
+      content: null,
+      markdown: "Body",
+    });
+    expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
+    expect(
+      (await saveDraft({ ...convert, expectedUpdatedAt: "2026-11-01T00:00:00.000Z" })).conflict,
+    ).toBe(true);
   });
 
   it("converts old JSON to Markdown and returns conversion warnings", async () => {

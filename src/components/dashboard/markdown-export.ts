@@ -6,12 +6,16 @@ function quoteYaml(value: string): string {
 
 export function buildMarkdownExport(post: ManagedPostDetail | DraftDetail): string {
   const metadata = [
-    ...(post.status === "draft" ? ["mode: update", `draftId: ${quoteYaml(post.draftId)}`] : []),
+    "mode: update",
+    `status: ${quoteYaml(post.status)}`,
+    ...(post.status === "draft" ? [`draftId: ${quoteYaml(post.draftId)}`] : []),
     `title: ${quoteYaml(post.title)}`,
     `slug: ${quoteYaml(post.slug)}`,
     `description: ${quoteYaml(post.description)}`,
     `cover: ${quoteYaml(post.cover)}`,
     `date: ${quoteYaml(post.date)}`,
+    `createdAt: ${quoteYaml(post.createdAt)}`,
+    ...(post.format ? [`originalFormat: ${quoteYaml(post.format)}`] : []),
     `expectedUpdatedAt: ${quoteYaml(post.updatedAt)}`,
     `tags: ${JSON.stringify(post.tags)}`,
     ...(post.provenance.source ? [`source: ${quoteYaml(post.provenance.source)}`] : []),
@@ -25,10 +29,14 @@ export function buildMarkdownExport(post: ManagedPostDetail | DraftDetail): stri
 }
 
 export function saveTextFile(filename: string, value: string) {
-  const url = URL.createObjectURL(new Blob([value], { type: "text/markdown;charset=utf-8" }));
+  saveFile(filename, new Blob([value], { type: "text/markdown;charset=utf-8" }));
+}
+
+export function saveFile(filename: string, value: Blob) {
+  const url = URL.createObjectURL(value);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

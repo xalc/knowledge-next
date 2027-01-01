@@ -256,6 +256,12 @@
 @layer base {
   html {
     scroll-padding-top: 5.5rem;
+    /* 宽屏与触控板场景下整页不应被横向拖动或橡皮筋回弹；局部溢出由各区块自行裁剪/滚动。 */
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+  body {
+    overflow-x: clip;
   }
   ::selection {
     background-color: hsl(var(--brand) / 0.2);

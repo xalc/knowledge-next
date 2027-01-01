@@ -290,7 +290,10 @@ function parseExpectedUpdatedAt(value: unknown): Date | NextResponse {
 async function updatePost(payload: JsonObject, owner: Owner): Promise<NextResponse> {
   const slug = validText(payload.slug, "slug", 120);
   if (slug instanceof NextResponse) return slug;
-  if (!isValidSlug(slug)) return fail(400, "slug 格式不合法");
+  // Older articles can have capital letters. Look up the exact path without
+  // relaxing the lowercase requirement for creation or renames.
+  if (!isValidSlug(slug.replace(/[A-Z]/g, letter => letter.toLowerCase())))
+    return fail(400, "slug 格式不合法");
   if (payload.allowLossy !== undefined && typeof payload.allowLossy !== "boolean") {
     return fail(400, "allowLossy 必须是布尔值");
   }

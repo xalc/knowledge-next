@@ -67,79 +67,88 @@ export default function BlogEditor({
   const cover = cleanCover(post.cover);
   const readingMinutes = estimateReadingMinutes(readingUnits);
 
+  const hasToc = headings.length > 0;
+
   return (
-    <main className={styles.page} itemScope itemType="https://schema.org/BlogPosting">
-      <Link href="/blogs" className={styles.backLink}>
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-        返回文章列表
-      </Link>
+    <ImageLightbox>
+      <main
+        className={`site-width ${styles.page}`}
+        itemScope
+        itemType="https://schema.org/BlogPosting"
+      >
+        <Link href="/blogs" className={styles.backLink}>
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+          返回文章列表
+        </Link>
 
-      <header className={styles.header}>
-        <div className={styles.eyebrow}>
-          {createdAt && (
-            <span className={styles.eyebrowItem}>
-              <CalendarDays aria-hidden="true" className="h-4 w-4" />
-              <time dateTime={validDate(post.createdAt)?.toISOString()} itemProp="datePublished">
-                {createdAt}
-              </time>
-            </span>
-          )}
-          {updatedAt && updatedAt !== createdAt && (
-            <span className={styles.eyebrowItem}>
-              <PencilLine aria-hidden="true" className="h-3.5 w-3.5" />
-              <time dateTime={validDate(post.updatedAt)?.toISOString()} itemProp="dateModified">
-                更新于 {updatedAt}
-              </time>
-            </span>
-          )}
-          <span className={styles.eyebrowItem}>
-            <Clock3 aria-hidden="true" className="h-4 w-4" />约 {readingMinutes} 分钟阅读
-          </span>
-          {author && (
-            <span className={styles.eyebrowItem} itemProp="author">
-              {author}
-            </span>
-          )}
-        </div>
-
-        <h1 className={styles.title} itemProp="headline">
-          {post.title}
-        </h1>
-        {post.description && (
-          <p className={styles.description} itemProp="description">
-            {post.description}
-          </p>
-        )}
-        {tags.length > 0 && (
-          <div className={styles.tags} aria-label="文章标签">
-            {tags.map(tag => (
-              <span key={tag} className={styles.tag}>
-                {tag}
+        <div className={styles.grid}>
+          <header className={styles.header}>
+            <div className={styles.eyebrow}>
+              {createdAt && (
+                <span className={styles.eyebrowItem}>
+                  <CalendarDays aria-hidden="true" className="h-4 w-4" />
+                  <time
+                    dateTime={validDate(post.createdAt)?.toISOString()}
+                    itemProp="datePublished"
+                  >
+                    {createdAt}
+                  </time>
+                </span>
+              )}
+              {updatedAt && updatedAt !== createdAt && (
+                <span className={styles.eyebrowItem}>
+                  <PencilLine aria-hidden="true" className="h-3.5 w-3.5" />
+                  <time dateTime={validDate(post.updatedAt)?.toISOString()} itemProp="dateModified">
+                    更新于 {updatedAt}
+                  </time>
+                </span>
+              )}
+              <span className={styles.eyebrowItem}>
+                <Clock3 aria-hidden="true" className="h-4 w-4" />约 {readingMinutes} 分钟阅读
               </span>
-            ))}
-          </div>
-        )}
-      </header>
+              {author && (
+                <span className={styles.eyebrowItem} itemProp="author">
+                  {author}
+                </span>
+              )}
+            </div>
 
-      <ImageLightbox>
-        {cover && (
-          <div className={styles.cover}>
-            <button
-              type="button"
-              className="blog-image-trigger blog-cover-trigger"
-              data-blog-image
-              data-src={cover}
-              data-alt={post.title}
-              aria-label={`查看封面大图：${post.title}`}
-            >
-              <img src={cover} alt={post.title} itemProp="image" fetchPriority="high" />
-            </button>
-          </div>
-        )}
+            <h1 className={styles.title} itemProp="headline">
+              {post.title}
+            </h1>
+            {post.description && (
+              <p className={styles.description} itemProp="description">
+                {post.description}
+              </p>
+            )}
+            {tags.length > 0 && (
+              <div className={styles.tags} aria-label="文章标签">
+                {tags.map(tag => (
+                  <span key={tag} className={styles.tag}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </header>
 
-        <div className={styles.layout}>
+          {cover && (
+            <div className={styles.cover}>
+              <button
+                type="button"
+                className="blog-image-trigger blog-cover-trigger"
+                data-blog-image
+                data-src={cover}
+                data-alt={post.title}
+                aria-label={`查看封面大图：${post.title}`}
+              >
+                <img src={cover} alt={post.title} itemProp="image" fetchPriority="high" />
+              </button>
+            </div>
+          )}
+
           <article className={styles.article} itemProp="articleBody">
-            {headings.length > 0 && (
+            {hasToc && (
               <details className={styles.mobileToc}>
                 <summary>本文目录</summary>
                 <ToC items={headings} />
@@ -147,32 +156,32 @@ export default function BlogEditor({
             )}
             <ReadingContent postcontent={post.postcontent} />
           </article>
-          {headings.length > 0 && (
+          {hasToc && (
             <aside className={styles.sidebar}>
               <ToC items={headings} />
             </aside>
           )}
-        </div>
-      </ImageLightbox>
 
-      {(previousPost || nextPost) && (
-        <nav className={styles.navigation} aria-label="相邻文章">
-          {previousPost ? (
-            <Link href={`/blogs/${previousPost.slug}`} className={styles.navigationLink}>
-              <span className={styles.navigationLabel}>上一篇</span>
-              <span className={styles.navigationTitle}>{previousPost.title}</span>
-            </Link>
-          ) : (
-            <span />
+          {(previousPost || nextPost) && (
+            <nav className={styles.navigation} aria-label="相邻文章">
+              {previousPost ? (
+                <Link href={`/blogs/${previousPost.slug}`} className={styles.navigationLink}>
+                  <span className={styles.navigationLabel}>上一篇</span>
+                  <span className={styles.navigationTitle}>{previousPost.title}</span>
+                </Link>
+              ) : (
+                <span />
+              )}
+              {nextPost && (
+                <Link href={`/blogs/${nextPost.slug}`} className={styles.navigationLink}>
+                  <span className={styles.navigationLabel}>下一篇</span>
+                  <span className={styles.navigationTitle}>{nextPost.title}</span>
+                </Link>
+              )}
+            </nav>
           )}
-          {nextPost && (
-            <Link href={`/blogs/${nextPost.slug}`} className={styles.navigationLink}>
-              <span className={styles.navigationLabel}>下一篇</span>
-              <span className={styles.navigationTitle}>{nextPost.title}</span>
-            </Link>
-          )}
-        </nav>
-      )}
-    </main>
+        </div>
+      </main>
+    </ImageLightbox>
   );
 }

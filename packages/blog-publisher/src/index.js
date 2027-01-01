@@ -91,6 +91,12 @@ export function formatPublisherError(error) {
 }
 
 export function findSensitiveContent(text) {
+  // A FormData field lookup in a code sample contains a field name, not its value.
+  // Only ignore a complete declaration. Quoted values and other lines still get scanned.
+  const scanned = text.replace(
+    /^[ \t]*(?:const|let|var) +password *= *formData\.get\((["'])password\1\);?[ \t]*$/gm,
+    "",
+  );
   const checks = [
     ["私钥块", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/i],
     [
@@ -102,7 +108,7 @@ export function findSensitiveContent(text) {
       /\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password|passwd|private[_-]?key)\s*[:=]\s*["']?[A-Za-z0-9/+_.-]{12,}/im,
     ],
   ];
-  return checks.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+  return checks.filter(([, pattern]) => pattern.test(scanned)).map(([label]) => label);
 }
 
 function assertSafeContent(text) {

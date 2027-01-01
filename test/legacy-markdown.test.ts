@@ -11,6 +11,23 @@ const paragraph = (...content: unknown[]) => ({ type: "paragraph", content });
 const document = (...content: unknown[]) => ({ type: "doc", content });
 
 describe("legacy Markdown conversion", () => {
+  it("keeps a multiline heading together and does not turn indented prose into code", () => {
+    const br = { type: "hardBreak" };
+    const result = legacyToMarkdown(
+      document(
+        { type: "heading", attrs: { level: 3 }, content: [br, text("Part"), br, text("One")] },
+        paragraph(text("    53*7 grid"), br, text("     second line")),
+        paragraph(text("https://example.org/a-b#note")),
+      ),
+    );
+    const html = marked.parse(result.markdown);
+    expect(html).toContain("<h3>Part One</h3>");
+    expect(html).toContain("53*7 grid");
+    expect(html).not.toContain("<pre>");
+    expect(html).toContain("https://example.org/a-b#note");
+    expect(html).not.toContain("<a ");
+  });
+
   it("preserves code span backticks, edge spaces and literal HTML and entities", () => {
     const converted = legacyToMarkdown(
       document(

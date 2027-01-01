@@ -201,10 +201,15 @@ export function BlogImage({
   );
 }
 
-function headingComponent(level: number, headingIds: ArticleHeading[], index: { value: number }) {
+function headingComponent(
+  level: number,
+  headingIds: ArticleHeading[] | undefined,
+  index: { value: number },
+) {
   function ArticleHeadingElement({ children }: { children?: ReactNode }) {
-    const heading = headingIds[index.value++];
-    const id = heading?.id ?? slugBase(valueText(children));
+    const id = headingIds
+      ? (headingIds[index.value++]?.id ?? slugBase(valueText(children)))
+      : undefined;
     return React.createElement(`h${level}`, { id }, children);
   }
   ArticleHeadingElement.displayName = `ArticleHeading${level}`;
@@ -219,7 +224,13 @@ function markdownCodeBlock(children: ReactNode) {
   return <CodeBlock code={getCodeText(props.children)} language={language} />;
 }
 
-function MarkdownContent({ markdown, headings }: { markdown: string; headings: ArticleHeading[] }) {
+function MarkdownContent({
+  markdown,
+  headings,
+}: {
+  markdown: string;
+  headings?: ArticleHeading[];
+}) {
   const headingIndex = { value: 0 };
   const components: Components = {
     h1: headingComponent(1, headings, headingIndex),
@@ -285,7 +296,7 @@ function markText(text: string, marks: unknown): ReactNode {
   }, text);
 }
 
-type LegacyRenderState = { headingIndex: number; headings: ArticleHeading[] };
+type LegacyRenderState = { headingIndex: number; headings?: ArticleHeading[] };
 
 function renderLegacyNode(value: unknown, key: string, state: LegacyRenderState): ReactNode {
   if (Array.isArray(value)) {
@@ -309,10 +320,15 @@ function renderLegacyNode(value: unknown, key: string, state: LegacyRenderState)
     case "paragraph":
       return <p key={key}>{children}</p>;
     case "heading": {
-      const heading = state.headings[state.headingIndex++];
+      const headings = state.headings;
       return React.createElement(
         `h${level}`,
-        { key, id: heading?.id ?? slugBase(valueText(value)) },
+        {
+          key,
+          id: headings
+            ? (headings[state.headingIndex++]?.id ?? slugBase(valueText(value)))
+            : undefined,
+        },
         children,
       );
     }
@@ -391,7 +407,7 @@ function renderLegacyNode(value: unknown, key: string, state: LegacyRenderState)
   }
 }
 
-function LegacyContent({ content, headings }: { content: unknown; headings: ArticleHeading[] }) {
+function LegacyContent({ content, headings }: { content: unknown; headings?: ArticleHeading[] }) {
   const state: LegacyRenderState = { headingIndex: 0, headings };
   const body = renderLegacyNode(content, "legacy-root", state);
   return <div className={styles.prose}>{body || <p>这篇文章暂无正文。</p>}</div>;
@@ -399,15 +415,18 @@ function LegacyContent({ content, headings }: { content: unknown; headings: Arti
 
 export default function ReadingContent({
   postcontent,
+  preview = false,
 }: {
   postcontent: BlogContentShape | unknown;
+  /** Multiple draft previews can share a page. Only the public reader needs TOC anchors. */
+  preview?: boolean;
 }) {
   const content = getBlogContent(postcontent);
   if (content.kind === "markdown") {
-    const headings = getArticleHeadings(content.markdown);
+    const headings = preview ? undefined : getArticleHeadings(content.markdown);
     return <MarkdownContent markdown={content.markdown} headings={headings} />;
   }
 
-  const headings = getLegacyHeadings(content.content);
+  const headings = preview ? undefined : getLegacyHeadings(content.content);
   return <LegacyContent content={content.content} headings={headings} />;
 }

@@ -1,6 +1,9 @@
 import PostsDashboardPage from "@/components/dashboard/posts";
 import { verifySession } from "@/lib/dal";
 import { redirect } from "next/navigation";
+import { listManagedPosts } from "../actions";
+
+export const metadata = { title: "文章管理", robots: { index: false, follow: false } };
 
 export default async function ManagedPostsPage({
   searchParams,
@@ -14,5 +17,11 @@ export default async function ManagedPostsPage({
   }
 
   const { draft } = await searchParams;
-  return <PostsDashboardPage initialDraftId={typeof draft === "string" ? draft : null} />;
+  const draftId = typeof draft === "string" && draft ? draft : null;
+  return (
+    <PostsDashboardPage
+      initialDraftId={draftId}
+      initialIndex={draftId ? undefined : await listManagedPosts()}
+    />
+  );
 }

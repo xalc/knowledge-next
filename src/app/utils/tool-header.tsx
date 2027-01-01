@@ -2,15 +2,25 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function ToolHeader({ title, children }: { title: string; children?: ReactNode }) {
+export function ToolHeader({
+  title,
+  children,
+  backHref = "/utils",
+  backLabel = "工具箱",
+}: {
+  title: string;
+  children?: ReactNode;
+  backHref?: string;
+  backLabel?: string;
+}) {
   return (
     <header className="mb-8">
       <Link
-        href="/utils"
+        href={backHref}
         className="mb-5 inline-flex min-h-10 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden />
-        工具箱
+        {backLabel}
       </Link>
       <h1 className="page-title">{title}</h1>
       {children && (

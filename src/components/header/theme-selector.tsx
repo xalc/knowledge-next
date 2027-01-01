@@ -20,7 +20,7 @@ const modes = [
 export function ModeToggle() {
   const { theme, setTheme } = useTheme();
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         aria-label="切换主题"
         className="grid size-9 place-items-center rounded-md transition-colors hover:bg-accent"

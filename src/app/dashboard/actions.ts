@@ -18,63 +18,20 @@ import {
 } from "@/lib/blogs/drafts";
 import { isValidSlug, validateMarkdown, AI_POST_MAX_BODY_BYTES } from "@/lib/blogs/validation";
 
-const DEFAULT_LIMIT = 20;
-const MAX_LIMIT = 100;
+import {
+  getProvenance,
+  toSummary,
+  toDetail,
+  summaryFields,
+  type ManagedPostSummary,
+  type ManagedPostDetail,
+} from "@/lib/blogs/managed-post";
 
-type Provenance = {
-  source?: string;
-  agent?: string;
-  model?: string;
-};
-
-type ManagedPostRecord = {
-  id: string;
-  userId: string;
-  slug: string;
-  title: string;
-  description: string;
-  cover: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  status?: PostStatus | null;
-  metadata: { tags?: string[]; date?: string; author?: string };
-  provenance?: Provenance | null;
-  postcontent?: {
-    format?: "markdown" | "tiptap" | null;
-    markdown?: string | null;
-    content?: unknown;
-  } | null;
-};
-
-export type ManagedPostSummary = {
-  id: string;
-  slug: string;
-  title: string;
-  description: string;
-  cover: string;
-  tags: string[];
-  source: string;
-  date: string;
-  createdAt: string;
-  updatedAt: string;
-  status: PostStatus;
-};
-
-export type ManagedPostDetail = ManagedPostSummary & {
-  markdown: string;
-  warnings: string[];
-  provenance: Provenance;
-};
-
-export type ManagedPostListResult = {
-  ok: boolean;
-  message?: string;
-  posts?: ManagedPostSummary[];
-  total?: number;
-  page?: number;
-  limit?: number;
-  sources?: string[];
-};
+export type { ManagedPostSummary, ManagedPostDetail };
+export type DraftSummary = Omit<ManagedPostSummary, "status"> & { status: "draft" };
+export type ManagedPostListResult =
+  | { ok: true; posts: ManagedPostSummary[]; drafts: DraftSummary[] }
+  | { ok: false; message: string };
 
 export type ManagedPostRevision = {
   id: string;
@@ -136,106 +93,22 @@ function isAuthor(user: { id?: string; isAuth?: boolean } | null | undefined): u
   return Boolean(user?.isAuth && user.id);
 }
 
-function getProvenance(post: ManagedPostRecord): Provenance {
-  const value = post.provenance;
-  if (!value || typeof value !== "object") return {};
-  return {
-    source: typeof value.source === "string" ? value.source : undefined,
-    agent: typeof value.agent === "string" ? value.agent : undefined,
-    model: typeof value.model === "string" ? value.model : undefined,
-  };
-}
-
-function toSummary(post: ManagedPostRecord): ManagedPostSummary {
-  const provenance = getProvenance(post);
-  return {
-    id: post.id,
-    slug: post.slug,
-    title: post.title,
-    description: post.description,
-    cover: post.cover ?? "",
-    tags: Array.isArray(post.metadata?.tags) ? post.metadata.tags : [],
-    source: provenance.source?.trim() || "未标记来源",
-    date: post.metadata?.date || post.createdAt.toISOString().slice(0, 10),
-    createdAt: post.createdAt.toISOString(),
-    updatedAt: post.updatedAt.toISOString(),
-    status: publicationStatus(post.status),
-  };
-}
-
-function matchesDate(value: Date, from?: string, to?: string): boolean {
-  const timestamp = value.getTime();
-  if (from) {
-    const start = new Date(`${from}T00:00:00.000Z`).getTime();
-    if (!Number.isFinite(start) || timestamp < start) return false;
-  }
-  if (to) {
-    const end = new Date(`${to}T23:59:59.999Z`).getTime();
-    if (!Number.isFinite(end) || timestamp > end) return false;
-  }
-  return true;
-}
-
-export async function listManagedPosts(
-  input: {
-    query?: string;
-    source?: string;
-    from?: string;
-    to?: string;
-    page?: number;
-    limit?: number;
-  } = {},
-): Promise<ManagedPostListResult> {
+export async function listManagedPosts(): Promise<ManagedPostListResult> {
   const user = await verifySession();
   if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
-
-  const page = Number.isInteger(input.page) && (input.page ?? 0) > 0 ? (input.page as number) : 1;
-  const limit =
-    Number.isInteger(input.limit) && (input.limit ?? 0) > 0
-      ? Math.min(input.limit as number, MAX_LIMIT)
-      : DEFAULT_LIMIT;
-  const query = input.query?.trim().toLocaleLowerCase() ?? "";
-  const source = input.source?.trim() ?? "";
-
   try {
-    const records = (await prisma.post.findMany({
-      where: { userId: user.id },
-      orderBy: { updatedAt: "desc" },
-    })) as unknown as ManagedPostRecord[];
-
-    const sources = Array.from(
-      new Set(
-        records
-          .map(post => getProvenance(post).source?.trim())
-          .filter((value): value is string => Boolean(value)),
-      ),
-    ).sort((a, b) => a.localeCompare(b));
-
-    const filtered = records.filter(post => {
-      const matchesQuery =
-        !query ||
-        [post.title, post.slug, post.description].some(value =>
-          value.toLocaleLowerCase().includes(query),
-        );
-      const currentSource = getProvenance(post).source?.trim() || "未标记来源";
-      return (
-        matchesQuery &&
-        (!source || currentSource === source) &&
-        matchesDate(post.updatedAt, input.from, input.to)
-      );
-    });
-
-    const start = (page - 1) * limit;
+    const where = { userId: user.id };
+    const [posts, drafts] = await Promise.all([
+      prisma.post.findMany({ where, select: { ...summaryFields, status: true } }),
+      prisma.postDraft.findMany({ where, select: summaryFields }),
+    ]);
     return {
       ok: true,
-      posts: filtered.slice(start, start + limit).map(toSummary),
-      total: filtered.length,
-      page,
-      limit,
-      sources,
+      posts: posts.map(toSummary),
+      drafts: drafts.map(draft => ({ ...toSummary(draft), status: "draft" })),
     };
   } catch (error) {
-    console.error("读取文章管理列表失败:", error);
+    console.error("读取文章管理列表失败:", error instanceof Error ? error.name : "unknown");
     return { ok: false, message: "文章列表读取失败，请稍后重试。" };
   }
 }
@@ -249,24 +122,12 @@ export async function getManagedPost(slug: string): Promise<{
   if (!isAuthor(user)) return { ok: false, message: "请先登录作者账号。" };
 
   try {
-    const post = (await prisma.post.findFirst({
+    const post = await prisma.post.findFirst({
       where: { slug, userId: user.id },
       include: { postcontent: true },
-    })) as unknown as ManagedPostRecord | null;
+    });
     if (!post) return { ok: false, message: "文章不存在或无权查看。" };
-
-    const { markdown, warnings } = contentAsMarkdown(post.postcontent);
-
-    const provenance = getProvenance(post);
-    return {
-      ok: true,
-      post: {
-        ...toSummary(post),
-        markdown,
-        warnings,
-        provenance,
-      },
-    };
+    return { ok: true, post: toDetail(post) };
   } catch (error) {
     console.error("读取文章详情失败:", error);
     return { ok: false, message: "文章详情读取失败，请稍后重试。" };
@@ -509,21 +370,6 @@ function saved({ id, updatedAt }: { id: string; updatedAt: Date }): ManagedMutat
   return { ok: true, draftId: id, updatedAt: updatedAt.toISOString() };
 }
 
-export async function listDrafts(): Promise<{
-  ok: boolean;
-  message?: string;
-  drafts?: { id: string; title: string; slug: string; updatedAt: string }[];
-}> {
-  const user = await verifySession();
-  if (!isAuthor(user)) return denied;
-  const rows = await prisma.postDraft.findMany({
-    where: { userId: user.id },
-    select: { id: true, title: true, slug: true, updatedAt: true },
-    orderBy: { updatedAt: "desc" },
-  });
-  return { ok: true, drafts: rows.map(d => ({ ...d, updatedAt: d.updatedAt.toISOString() })) };
-}
-
 async function current(userId: string, id: string) {
   const where = { id, userId };
   const draft = await prisma.postDraft.findUnique({ where });
@@ -560,6 +406,7 @@ async function detail(id: string, revisionId?: string): Promise<DraftResult> {
       liveStatus: post ? publicationStatus(post.status) : undefined,
       outdated: !!draft && draft.baseUpdatedAt?.getTime() !== post?.updatedAt.getTime(),
       draftId: id,
+      format,
       markdown,
       warnings,
       provenance: getProvenance(view),
@@ -600,6 +447,7 @@ type Edit = Version & {
   cover: string;
   markdown: string;
   allowLossy?: boolean;
+  convertToMarkdown?: boolean;
 };
 export async function saveDraft(input: Edit) {
   return change(input, async (userId, expected) => {
@@ -634,7 +482,10 @@ export async function saveDraft(input: Edit) {
     )
       return { ok: false, message: "网址已被占用，请修改后再保存。" };
     const original = contentAsMarkdown(values);
-    if (markdown !== original.markdown) {
+    if (
+      markdown !== original.markdown ||
+      (original.format === "tiptap" && input.convertToMarkdown === true)
+    ) {
       if (
         typeof markdown !== "string" ||
         Buffer.byteLength(markdown) > AI_POST_MAX_BODY_BYTES ||

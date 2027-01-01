@@ -1,11 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
   listManagedPosts: vi.fn(),
   getManagedPost: vi.fn(),
-  listDrafts: vi.fn().mockResolvedValue({ ok: true, drafts: [] }),
   getDraft: vi.fn(),
   saveDraft: vi.fn(),
   publishDraft: vi.fn(),
@@ -17,45 +16,66 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/app/dashboard/actions", () => actions);
 import PostsDashboardPage from "@/components/dashboard/posts";
 
+import DraftEditor from "@/components/dashboard/draft-editor";
+import * as downloads from "@/components/dashboard/markdown-export";
+
+const post = {
+  id: "1",
+  slug: "hello",
+  title: "Hello",
+  description: "Summary",
+  cover: "",
+  tags: ["NextJS"],
+  source: "mcp",
+  date: "2026-12-30",
+  createdAt: "2026-12-30T12:00:00.000Z",
+  updatedAt: "2026-12-30T12:00:00.000Z",
+  status: "published" as const,
+};
+const detail = { ...post, provenance: {}, warnings: [], markdown: "Original body" };
+const index = { ok: true as const, posts: [post], drafts: [] };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 describe("article management UI", () => {
-  it("reloads detail for a fresh preview and supports changing publication state", async () => {
-    const post = {
-      id: "1",
-      slug: "hello",
-      title: "Hello",
-      description: "Summary",
-      cover: "",
-      tags: [],
-      source: "mcp",
-      date: "2026-12-30",
-      createdAt: "2026-12-30T12:00:00.000Z",
-      updatedAt: "2026-12-30T12:00:00.000Z",
-      status: "published",
-    };
-    const detail = { ...post, provenance: {}, warnings: [], markdown: "Original body" };
-    actions.listManagedPosts.mockResolvedValue({ ok: true, posts: [post], total: 1, sources: [] });
+  it("reads fresh preview and export content and confirms visibility changes", async () => {
+    const save = vi.spyOn(downloads, "saveTextFile").mockImplementation(() => {});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     actions.getManagedPost
       .mockResolvedValueOnce({ ok: true, post: detail })
       .mockResolvedValue({ ok: true, post: { ...detail, markdown: "Updated body" } });
-    actions.setManagedPostStatus.mockResolvedValue({
-      ok: true,
-      updatedAt: "2026-12-30T12:00:01.000Z",
+    actions.setManagedPostStatus.mockResolvedValue({ ok: true });
+    actions.listManagedPosts.mockResolvedValue({
+      ...index,
+      posts: [{ ...post, status: "unpublished" }],
     });
     const user = userEvent.setup();
-    render(<PostsDashboardPage />);
-    await screen.findByText("Hello");
-    await user.click(screen.getByRole("button", { name: "预览" }));
+    render(<PostsDashboardPage initialIndex={index} />);
     expect(await screen.findByText("Original body")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "收起预览" }));
+    await user.click(screen.getByRole("button", { name: "Markdown" }));
+    expect(await screen.findByText("Updated body")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "预览" }));
     expect(await screen.findByText("Updated body")).toBeInTheDocument();
-    actions.listManagedPosts.mockResolvedValue({
+    actions.getManagedPost.mockResolvedValue({
       ok: true,
-      posts: [{ ...post, status: "unpublished" }],
-      total: 1,
-      sources: [],
+      post: { ...detail, markdown: "For download" },
     });
-    await user.click(screen.getByRole("button", { name: "下架" }));
+    await user.click(screen.getByRole("button", { name: "导出 Markdown" }));
+    expect(save).toHaveBeenCalledWith("hello.md", expect.stringContaining("For download"));
+    const menu = () => user.click(screen.getByRole("button", { name: "更多文章操作" }));
+    await menu();
+    await user.click(screen.getByRole("menuitem", { name: "下架" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(actions.setManagedPostStatus).not.toHaveBeenCalled();
+    await menu();
+    actions.getManagedPost.mockResolvedValue({
+      ok: true,
+      post: { ...detail, status: "unpublished" },
+    });
+    await user.click(screen.getByRole("menuitem", { name: "下架" }));
     await waitFor(() =>
       expect(actions.setManagedPostStatus).toHaveBeenCalledWith({
         slug: "hello",
@@ -63,12 +83,101 @@ describe("article management UI", () => {
         status: "unpublished",
       }),
     );
-    expect(await screen.findByRole("button", { name: "重新发布" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "打开文章" })).not.toBeInTheDocument();
+    await menu();
+    expect(screen.getByRole("menuitem", { name: "重新发布" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "打开文章" })).not.toBeInTheDocument();
+  });
+
+  it("groups a renamed draft with its formal article, searches tags and keeps the right version", async () => {
+    const draft = { ...post, title: "Revised", slug: "renamed", status: "draft" as const };
+    actions.getDraft.mockResolvedValue({
+      ok: true,
+      draft: { ...draft, active: true, markdown: "New draft", warnings: [] },
+    });
+    actions.getManagedPost.mockResolvedValue({ ok: true, post: detail });
+    const user = userEvent.setup();
+    render(<PostsDashboardPage initialIndex={{ ...index, drafts: [draft] }} />);
+    expect(await screen.findByText("New draft")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "正式版" }));
+    expect(await screen.findByText("Original body")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /已发布 1/ }));
+    const search = screen.getByRole("textbox", { name: "搜索文章" });
+    await user.type(search, "nextjs");
+    expect(screen.getByRole("listitem")).toHaveTextContent("Hello");
+    await user.type(search, "xyz");
+    expect(screen.getByText("没有符合条件的文章")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(search).toHaveValue("");
+    expect(actions.listManagedPosts).not.toHaveBeenCalled();
+  });
+
+  it("discards a stale detail response when selecting another post", async () => {
+    const second = { ...post, id: "2", title: "Second", slug: "second" };
+    let resolveFirst: (value: unknown) => void;
+    actions.getManagedPost
+      .mockReturnValueOnce(
+        new Promise(resolve => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockResolvedValue({ ok: true, post: { ...detail, ...second, markdown: "Second body" } });
+    const user = userEvent.setup();
+    render(<PostsDashboardPage initialIndex={{ ...index, posts: [post, second] }} />);
+    await user.click(within(screen.getByRole("region", { name: "文章列表" })).getByText("Second"));
+    expect(await screen.findByText("Second body")).toBeInTheDocument();
+    await act(async () => {
+      resolveFirst({ ok: true, post: detail });
+    });
+    expect(screen.queryByText("Original body")).not.toBeInTheDocument();
+    expect(screen.getByText("Second body")).toBeInTheDocument();
+  });
+
+  it("does not download a sign-in page as a ZIP", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+        ),
+    );
+    const save = vi.spyOn(downloads, "saveFile").mockImplementation(() => {});
+    actions.getManagedPost.mockResolvedValue({ ok: true, post: detail });
+    const user = userEvent.setup();
+    render(<PostsDashboardPage initialIndex={index} />);
+    await user.click(screen.getByRole("button", { name: /导出全部/ }));
+    expect(await screen.findByText(/导出失败/)).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("can convert an unchanged legacy body but never publishes it on save", async () => {
+    const draft = {
+      ...detail,
+      draftId: post.id,
+      status: "draft",
+      format: "tiptap",
+      active: false,
+      history: [],
+      outdated: false,
+    };
+    actions.getDraft.mockResolvedValue({ ok: true, draft });
+    actions.saveDraft.mockResolvedValue({ ok: false, message: "模拟失败" });
+    const user = userEvent.setup();
+    render(<DraftEditor id={post.id} onClose={vi.fn()} />);
+    await user.click(await screen.findByRole("checkbox", { name: /将旧版正文转为 Markdown 草稿/ }));
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+    expect(actions.saveDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        convertToMarkdown: true,
+        markdown: detail.markdown,
+        expectedUpdatedAt: post.updatedAt,
+      }),
+    );
+    expect(actions.publishDraft).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Markdown 正文")).toHaveValue(detail.markdown);
   });
 });
-
-import DraftEditor from "@/components/dashboard/draft-editor";
 
 it("preserves edits on conflict and requires a new review before publishing", async () => {
   const draft = {

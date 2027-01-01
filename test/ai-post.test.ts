@@ -763,6 +763,29 @@ describe("POST /api/ai-posts", () => {
     expect(await response.json()).toMatchObject({ ok: false, code: 409 });
   });
 
+  it("allows an exact legacy mixed-case path only as an update target", async () => {
+    const slug = "Old-Article";
+    mockPrisma.post.findUnique.mockResolvedValue(ownedPost({ slug }));
+    const update = (extra = {}) =>
+      patchAiPost(
+        makeAiPostRequest({
+          protocol: "draft-v1",
+          expectedUpdatedAt: EXPECTED_UPDATED_AT,
+          title: "Edited",
+          dryRun: true,
+          ...extra,
+        }),
+        { params: Promise.resolve({ slug }) },
+      );
+    expect((await update()).status).toBe(200);
+    expect(mockPrisma.post.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { slug } }),
+    );
+    expect((await update({ newSlug: "Other-Name" })).status).toBe(400);
+    expect((await postAiPost(makeAiPostRequest(validCreatePayload({ slug })))).status).toBe(400);
+    expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
+  });
+
   it("PATCH updates by route slug and requires expectedUpdatedAt", async () => {
     mockPrisma.post.findUnique.mockResolvedValue(ownedPost());
     const res = await patchAiPost(

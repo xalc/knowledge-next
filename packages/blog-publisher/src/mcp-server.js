@@ -54,7 +54,8 @@ export function createMcpServer(config = readConfig(), fetchImpl) {
     "get_post",
     {
       title: "读取博客文章",
-      description: "按 slug 读取文章 Markdown 正文、版本时间和 provenance。",
+      description:
+        "按 slug 优先读取待审核草稿，否则读取公开文章。更新时保留返回的 draftId 和版本时间。",
       inputSchema: { slug: z.string().min(1) },
     },
     async ({ slug }) => {
@@ -67,12 +68,12 @@ export function createMcpServer(config = readConfig(), fetchImpl) {
   );
 
   const publishDescription =
-    "读取本地 Markdown 并发布文章。只有用户明确要求发布时才调用；dryRun=true 仅运行服务端预检，不上传图片或写入。Frontmatter mode:update 兼容旧工作流，更新必须提供 expectedUpdatedAt。旧正文转换有 warnings 时，只有用户确认接受损失后才可手动传 allowLossy=true；不得自动重试。";
+    "读取本地 Markdown 并保存草稿，由用户在后台审核发布。只有用户明确要求提交草稿时才调用；dryRun=true 仅运行服务端预检，不上传图片或写入。Frontmatter mode:update 兼容旧工作流，更新必须提供 expectedUpdatedAt。旧正文转换有 warnings 时，只有用户确认接受损失后才可手动传 allowLossy=true；不得自动重试。";
 
   server.registerTool(
     "publish_post",
     {
-      title: "发布博客文章",
+      title: "提交博客草稿",
       description: `${publishDescription} 本地图片必须在文章目录内并独占段落。`,
       inputSchema: {
         file: z.string().min(1).describe("本地 Markdown 文件路径"),
@@ -100,9 +101,9 @@ export function createMcpServer(config = readConfig(), fetchImpl) {
   server.registerTool(
     "update_post",
     {
-      title: "更新博客文章",
+      title: "更新博客草稿",
       description:
-        "按目标 slug 更新元数据或完整替换 Markdown 正文。只有用户明确要求更新时才调用；必须提供读取文章时获得的 expectedUpdatedAt，不会自动改用最新版本时间。旧正文转换有 warnings 时，先展示警告并等待用户确认，再手动传 allowLossy=true；不得自动重试。可先 dryRun 预检。",
+        "按目标 slug 更新草稿元数据或完整替换 Markdown 正文，由用户在后台审核发布。请在 YAML 中保留已有草稿的 draftId。只有用户明确要求更新时才调用；必须提供读取文章时获得的 expectedUpdatedAt，不会自动改用最新版本时间。旧正文转换有 warnings 时，先展示警告并等待用户确认，再手动传 allowLossy=true；不得自动重试。可先 dryRun 预检。",
       inputSchema: {
         file: z.string().min(1),
         slug: z.string().min(1).optional(),

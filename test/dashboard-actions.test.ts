@@ -8,7 +8,9 @@ const mockVerifySession = vi.hoisted(() => vi.fn());
 const mockPrisma = vi.hoisted(() => ({
   $transaction: vi.fn(async fn => fn(mockPrisma)),
   postRevision: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
+  postDraftRevision: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   postContent: { update: vi.fn() },
+  postDraft: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   post: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -35,6 +37,13 @@ import { collectLegacyDraft } from "@/components/dashboard/legacy-draft";
 describe("dashboard article management", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.postDraft.findUnique.mockResolvedValue(null);
+    mockPrisma.postDraft.create.mockImplementation(({ data } = {}) => ({
+      id: "post-1",
+      ...(data ?? {}),
+    }));
+    mockPrisma.postDraft.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.postDraftRevision.create.mockResolvedValue({ id: "revision-1" });
   });
 
   it("requires an authenticated author before reading posts", async () => {
@@ -187,14 +196,21 @@ describe("dashboard article management", () => {
     expect(values.get("draft:hello-world")).toBe('{"content":"Draft body"}');
   });
 
-  it("uses the expected update timestamp and refreshes post cache after saving", async () => {
+  it("uses the expected update timestamp to create a private draft without refreshing the public cache", async () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
-      postcontent: { format: "markdown", markdown: "Old", content: null },
+      userId: "author-1",
+      slug: "one",
+      title: "One",
+      description: "First post",
+      cover: null,
       metadata: { author: "A", tags: ["old"] },
+      provenance: null,
+      updatedAt: new Date("2026-12-30T12:00:00.000Z"),
+      postcontent: { format: "markdown", markdown: "Old", content: null },
     });
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.postDraft.findUnique.mockResolvedValue(null);
 
     const result = await updateManagedPost({
       slug: "one",
@@ -205,29 +221,54 @@ describe("dashboard article management", () => {
       cover: "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/cover.png",
     });
 
-    expect(mockPrisma.post.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: "post-1",
-          userId: "author-1",
-          updatedAt: new Date("2026-12-30T12:00:00.000Z"),
-        },
-        data: expect.objectContaining({
-          title: "Updated",
-          description: "Updated summary",
-          cover: "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/cover.png",
-          metadata: { author: "A", tags: ["blog"] },
-        }),
+    expect(mockPrisma.post.findFirst).toHaveBeenCalledWith({
+      select: { id: true },
+      where: {
+        id: "post-1",
+        userId: "author-1",
+        updatedAt: new Date("2026-12-30T12:00:00.000Z"),
+      },
+    });
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        id: "post-1",
+        userId: "author-1",
+        slug: "one",
+        title: "Updated",
+        description: "Updated summary",
+        baseUpdatedAt: new Date("2026-12-30T12:00:00.000Z"),
+        metadata: { author: "A", tags: ["blog"] },
+        cover: "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/cover.png",
+        format: "markdown",
+        markdown: "Old",
+        content: null,
+        updatedAt: expect.any(Date),
       }),
-    );
+    });
     expect(result.ok).toBe(true);
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
+    expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
+    expect(mockPrisma.postRevision.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraftRevision.create).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
   it("returns a conflict when the post changed after the form loaded", async () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
-    mockPrisma.post.findFirst.mockResolvedValue({ id: "post-1", metadata: { tags: [] } });
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 0 });
+    const current = {
+      id: "post-1",
+      userId: "author-1",
+      slug: "one",
+      cover: "",
+      metadata: { tags: [] },
+      updatedAt: new Date("2026-12-30T12:00:00.000Z"),
+      postcontent: { format: "markdown", markdown: "Old", content: null },
+    };
+    mockPrisma.post.findFirst.mockImplementation(async ({ where } = {}) => {
+      if (where && !where.slug && where.updatedAt) return null;
+      return current;
+    });
 
     const result = await updateManagedPost({
       slug: "one",
@@ -239,6 +280,9 @@ describe("dashboard article management", () => {
     });
 
     expect(result).toMatchObject({ ok: false, conflict: true });
+    expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
     expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
@@ -246,9 +290,12 @@ describe("dashboard article management", () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
-      postcontent: { format: "markdown", markdown: "Old", content: null },
+      userId: "author-1",
+      slug: "one",
       metadata: { tags: [] },
       cover: "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/old.png",
+      updatedAt: new Date("2026-12-30T12:00:00.000Z"),
+      postcontent: { format: "markdown", markdown: "Old", content: null },
     });
 
     const result = await updateManagedPost({
@@ -261,6 +308,8 @@ describe("dashboard article management", () => {
     });
 
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("封面") });
+    expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
     expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
     expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
@@ -269,11 +318,15 @@ describe("dashboard article management", () => {
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
     mockPrisma.post.findFirst.mockResolvedValue({
       id: "post-1",
-      postcontent: { format: "markdown", markdown: "Old", content: null },
+      userId: "author-1",
+      slug: "one",
+      title: "One",
+      description: "First post",
       metadata: { tags: [] },
       cover: "https://old.example.net/legacy.png",
+      updatedAt: new Date("2026-12-30T12:00:00.000Z"),
+      postcontent: { format: "markdown", markdown: "Old", content: null },
     });
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
 
     const result = await updateManagedPost({
       slug: "one",
@@ -285,7 +338,13 @@ describe("dashboard article management", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(mockPrisma.post.updateMany).toHaveBeenCalled();
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        cover: "https://old.example.net/legacy.png",
+      }),
+    });
+    expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
   it("does not update a post outside the current author's ownership", async () => {
@@ -302,7 +361,11 @@ describe("dashboard article management", () => {
     });
 
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("无权") });
+    expect(mockPrisma.postDraft.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
     expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 });
 
@@ -312,9 +375,22 @@ describe("publication and recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockVerifySession.mockResolvedValue({ isAuth: true, id: "author-1" });
+    mockPrisma.postDraft.findUnique.mockResolvedValue(null);
+    mockPrisma.postDraft.create.mockImplementation(({ data } = {}) => ({
+      id: "post-1",
+      ...(data ?? {}),
+    }));
+    mockPrisma.postDraft.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.postDraftRevision.create.mockResolvedValue({ id: "revision-1" });
   });
 
   it("sets publication status only on an owned post with the expected version", async () => {
+    mockPrisma.post.findFirst.mockResolvedValue({
+      id: "post-1",
+      userId: "author-1",
+      slug: "one",
+      updatedAt: new Date(version),
+    });
     mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
     expect(
       (
@@ -325,16 +401,23 @@ describe("publication and recovery", () => {
         })
       ).ok,
     ).toBe(true);
+    expect(mockPrisma.post.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ slug: "one", userId: "author-1" }),
+      }),
+    );
     expect(mockPrisma.post.updateMany).toHaveBeenCalledWith({
-      where: { slug: "one", userId: "author-1", updatedAt: new Date(version) },
+      where: { id: "post-1", userId: "author-1", updatedAt: new Date(version) },
       data: { status: "unpublished", updatedAt: expect.any(Date) },
     });
     expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
-  it("restores raw legacy body and metadata and snapshots the replaced version", async () => {
+  it("restores a legacy revision into a private draft without writing the public post", async () => {
     const current = {
       id: "post-1",
+      userId: "author-1",
+      slug: "one",
       contentId: "body-1",
       title: "Current",
       description: "Current",
@@ -360,30 +443,51 @@ describe("publication and recovery", () => {
       markdown: null,
       content: legacy,
     });
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.postDraft.findUnique.mockResolvedValue(null);
+
     const result = await restoreManagedPostRevision({
       slug: "one",
       revisionId,
       expectedUpdatedAt: version,
     });
+
     expect(result.ok).toBe(true);
     expect(mockPrisma.postRevision.findFirst).toHaveBeenCalledWith({
       where: { id: revisionId, postId: "post-1" },
     });
-    expect(mockPrisma.postRevision.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ title: "Current", markdown: "Current body" }),
+    expect(mockPrisma.post.findFirst).toHaveBeenCalledWith({
+      select: { id: true },
+      where: { id: "post-1", userId: "author-1", updatedAt: new Date(version) },
     });
-    expect(mockPrisma.postContent.update).toHaveBeenCalledWith({
-      where: { id: "body-1" },
-      data: { format: "tiptap", markdown: null, content: legacy },
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        id: "post-1",
+        userId: "author-1",
+        slug: "one",
+        title: "Old",
+        description: "Old summary",
+        baseUpdatedAt: new Date(version),
+        metadata: { tags: ["old"] },
+        provenance: null,
+        cover: "",
+        format: "tiptap",
+        markdown: null,
+        content: legacy,
+        updatedAt: expect.any(Date),
+      }),
     });
-    expect(mockPrisma.post.updateMany.mock.calls[0][0].data).not.toHaveProperty("status");
-    expect(mockPrisma.post.updateMany.mock.calls[0][0].data).not.toHaveProperty("slug");
+    expect(mockPrisma.postRevision.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
+    expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraftRevision.create).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
   it("does not read revisions of another author's article", async () => {
     mockPrisma.post.findFirst.mockResolvedValue(null);
     expect((await listManagedPostRevisions("other")).ok).toBe(false);
     expect(mockPrisma.postRevision.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraftRevision.findMany).not.toHaveBeenCalled();
   });
 });

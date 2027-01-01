@@ -1,6 +1,6 @@
 ---
 name: blog-publisher
-description: Use the blog-publisher CLI or MCP tools to list, read, preflight, publish, and update Markdown posts on a Knowledge Next site.
+description: Use the blog-publisher CLI or MCP tools to list, read, preflight, save, and update Markdown drafts on a Knowledge Next site.
 ---
 
 # Blog Publisher
@@ -11,12 +11,12 @@ Use this Skill only for the user's Knowledge Next blog work.
 
 - Listing and reading posts are read-only.
 - Run `blog publish <file> --dry-run` or call `publish_post` with `dryRun: true` for preflight. A preflight sends article text to the configured site for validation but does not upload local images or write a post.
-- Publish or update only after the user clearly asks to publish or update the specified article. Do not infer permission from an edit, preview, or request to prepare a draft.
+- Save a remote draft only after the user requests a remote write. Only the author can publish in the dashboard. Do not infer permission from an edit, preview, or request to prepare a draft.
 - Before a live write, inspect the Markdown, confirm title/slug/tags/cover and local image references, run preflight, and show the user the intended target and effect if the instruction is ambiguous.
 - Never put `AI_POST_TOKEN`, another credential, or private user data in the article, YAML, Skill, MCP config, command arguments, or repository files. Keep credentials in the MCP host's environment secret settings.
 - If the tool reports likely sensitive content, stop and remove it from the article before retrying.
 - For updates, use the exact `updatedAt` from the user's supplied value or a recent `get_post` / `blog get` result. Pass it in YAML or `expectedUpdatedAt`. If the API returns a conflict, stop and show the conflict; never fetch a newer timestamp to retry automatically.
-- Drafts have no version history or rollback. Verify the exact content and target before live update.
+- The site keeps one draft per article and separate draft history. Images are public as soon as uploaded. Preserve draftId in YAML when get_post returns it.
 
 ## Workflow
 
@@ -29,7 +29,7 @@ Use this Skill only for the user's Knowledge Next blog work.
 7. For a new post, inspect its Markdown and assets, then run `blog publish path/to/post.md --dry-run` or MCP `publish_post` with `dryRun: true`.
 8. For an update, first use `blog get <slug>` or `get_post`, then put the returned `updatedAt` in the update file or tool parameter. Preflight with `blog update path/to/post.md --dry-run` or `update_post` with `dryRun: true`.
 9. Report preflight findings. A dry-run request ends here unless the user separately gave a clear publish/update instruction.
-10. After explicit authorization, invoke the live `blog publish`, `blog update`, `publish_post`, or `update_post` action once and report the returned URL or error.
+10. After explicit authorization, invoke the live `blog publish`, `blog update`, `publish_post`, or `update_post` action once and report the review URL, draftId and version or error. Never claim the draft is public. If draft-v1 preflight fails, stop. Never fall back to an older client.
 
 If an update preflight returns conversion warnings for a legacy JSON/Tiptap post, show the warnings to the user and stop. Only after the user explicitly accepts the stated conversion loss may you manually rerun the update with `allowLossy: true` or `--allow-lossy`. Never add this flag based on a guess and never auto-retry a failed update.
 

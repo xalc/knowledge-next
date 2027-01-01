@@ -1,14 +1,14 @@
-# AI Post：博客发布工具使用指南
+# AI Post：Blog 3.0 草稿工具使用指南
 
-Blog Publisher 是面向 Knowledge Next AI Post 接口的独立 Node.js CLI 和 stdio MCP server。它读取本地 Markdown 与图片，调用站点接口进行预检，再按用户明确指令发布或更新文章；工具本身不调用模型。
+Blog Publisher 是面向 Knowledge Next AI Post 接口的独立 Node.js CLI 和 stdio MCP server。它读取本地 Markdown 与图片，调用站点接口进行预检，再按用户明确指令新建或更新待审核草稿；工具本身不调用模型。
 
 ## 快速开始
 
-1. 在站点运行环境配置服务端变量，确保 `/api/ai-posts` 和 `/api/ai-upload` 可用。上线前先备份，并在测试环境验证 Prisma schema 新增的 `PostRevision` collection 索引；旧文章无需回填 `status`。
+1. 在站点运行环境配置服务端变量，确保 `/api/ai-posts` 和 `/api/ai-upload` 可用。上线前先备份，并在测试环境验证 `PostDraft`、`PostDraftRevision` 和 `PostRevision` 索引；旧文章无需回填 `status`。
 2. 在终端或 MCP 宿主的环境密钥设置中配置 `AI_POST_URL` 与 `AI_POST_TOKEN`。不要把令牌写入仓库、Markdown、Skill、命令参数或 MCP 配置文件。
 3. 在文章目录准备 `post.md` 和 `assets/`，按下方 frontmatter 模板填写字段。
 4. 先运行 `blog publish ./post.md --dry-run` 或 MCP `publish_post` 且 `dryRun: true`。预检会把正文发给本站校验，但不会上传图片或写入文章。
-5. 只有在用户明确要求公开发布后，才运行不带 `--dry-run` 的 `blog publish` 或调用 MCP `publish_post`。
+5. 只有在用户明确要求保存到后台后，才运行不带 `--dry-run` 的 `blog publish` 或调用 MCP `publish_post`。
 
 MCP server 只负责读取本地 Markdown、上传图片和调用站点接口，不调用模型，也不需要配置模型 API key。
 
@@ -37,7 +37,7 @@ npm install --global @knowledge-next/blog-publisher
 - `BLOB_READ_WRITE_TOKEN`：沿用现有 Vercel Blob 配置，供图片上传使用。
 - `BLOG_BLOB_HOST`：可选，本站 Blob 主机名，不包含协议。
 
-文章与正文在一个 MongoDB 事务中写入，数据库需要支持事务的副本集。`AI_POST_TOKEN` 可以代表指定作者发布和修改文章，也可以上传图片，只能交给可信宿主使用。
+文章与正文在一个 MongoDB 事务中写入，数据库需要支持事务的副本集。`AI_POST_TOKEN` 可以代表指定作者保存私有草稿，也可以上传图片，只能交给可信宿主使用。
 
 ### 本地 CLI / MCP 进程
 
@@ -90,8 +90,8 @@ OpenCode 配置使用 `type: "local"`、`command: ["node", "/absolute/path/to/kn
 | -------------- | ----------------------------------------------------------- | ---------------------------------------------- |
 | `list_posts`   | `q`、`tag`、`page`、`limit`                                 | 列文章（含 `status`），可按关键词或标签筛选            |
 | `get_post`     | `slug`                                                      | 读取正文、版本时间、`status`、provenance 和转换 warnings |
-| `publish_post` | `file`、`dryRun`、`expectedUpdatedAt`、`allowLossy`         | 新建文章；兼容 YAML `mode: update`             |
-| `update_post`  | `file`、`slug`、`expectedUpdatedAt`、`allowLossy`、`dryRun` | 更新文章                                       |
+| `publish_post` | `file`、`dryRun`、`expectedUpdatedAt`、`allowLossy`         | 新建草稿；兼容 YAML `mode: update`             |
+| `update_post`  | `file`、`slug`、`expectedUpdatedAt`、`allowLossy`、`dryRun` | 更新草稿                                       |
 
 MCP `publish_post` 的 YAML `mode: update` 兼容旧用法。正文为空时只更新元数据；正文非空时会整体替换正文。
 
@@ -148,13 +148,15 @@ tags:
 
 旧 Tiptap / JSON 正文在详情接口转换为 Markdown 时可能返回 `warnings`。`get_post`、`blog get` 会保留并显示这些警告。若更新正文而旧正文转换有损，服务器会拒绝请求并返回 warnings。读完警告并明确接受后，再手动传 `allowLossy: true`（MCP `update_post` 或兼容 `publish_post`）或 CLI `--allow-lossy`。不确认就不要更新正文；工具不会自动重试。
 
-草稿没有版本历史和撤回功能。正式更新前核对 slug、expectedUpdatedAt、正文与图片。
+草稿保留版本历史。保存前核对 slug、expectedUpdatedAt、正文与图片。
 
-## 发布状态、下架与版本历史
+## 审核、下架与版本历史
 
-- 状态为 `published` 或 `unpublished`；旧记录无 `status` 等同 `published`。AI 发布立即公开，正文或元数据更新不改变发布状态。
-- 下架与重新发布由 Dashboard 作者管理，状态更新同样需要精确的 `expectedUpdatedAt`。下架后公开列表、详情、历史 slug 跳转和站点地图均隐藏该文；`get` / `list` 接口返回 `status` 供调用方辨别。
-- Dashboard 作者可查看历次版本并恢复正文和元数据。每次成功的正文或信息更新、以及恢复操作，都在同一事务中保存上一版本快照；canonical slug 与发布状态独立管理，恢复不会回滚它们。
+- `publish` 和 `update` 保留原命令名。成功后把审核链接、`draftId` 和 `updatedAt` 交给作者，文章仍待审核。草稿正文仅限作者和受信任的令牌持有者读取，**上传图片仍然公开**。
+- `list` 列出正式文章，包含下架文章。按现用或拟用 slug 执行 `get` 优先读取当前草稿。更新已有草稿可将返回的 `draftId` 写入 YAML，版本时间必须使用本次读取的值。
+- 在 `/dashboard/posts` 选择待审核草稿或编辑正式文章。修改标题、摘要、封面、标签、网址或 Markdown 正文后保存草稿。检查实时预览，点击「预览发布」，再点「确认发布」。若版本已变化，先比较最新内容和保留的输入，合并保存后重新审核。
+- 每篇文章只有一份当前草稿。保存新版会归档上一稿。恢复草稿历史或正式历史都只生成待审核稿，保留被替换的草稿。恢复正式版本沿用当前正式网址。放弃草稿不影响线上文章。未曾发布的新稿放弃后将从列表移除，请先导出需要留存的内容。
+- 下架和重新发布只切换正式版本的可见性。下架后公开列表、详情、历史跳转和站点地图均隐藏。对下架文章确认发布草稿，会公开新版本。
 
 旧式 `publish_post` 更新模板也可写成：
 
@@ -176,8 +178,8 @@ newSlug: renamed-post
 - 本地图片必须位于 Markdown 文件所在目录或子目录。正文图片独占一段；远程图片 URL 保持不变。
 - 不同相对路径解析到同一文件时只上传一次。
 - 每次实际写入前都会先请求 API dry-run 校验。显式 dry-run 不上传图片、不写文章。
-- CLI 和 MCP 为每次发布生成独立批次。批次首次上传时登记 `pending` 计数，所有图片的 `put()` 完成并扣减计数后才能提交文章或执行回收；取消时先标记 `cleaning`，仍有上传在途时延后清理。
-- 上传中断或文章写入失败时，客户端请求清理该批次的公开图片。文章提交和批次移除在同一个数据库事务中完成，发布成功后即使响应丢失也不会误删图片。
+- CLI 和 MCP 为每次保存草稿生成独立批次。批次首次上传时登记 `pending` 计数，所有图片的 `put()` 完成并扣减计数后才能保存草稿或执行回收；取消时先标记 `cleaning`，仍有上传在途时延后清理。
+- 上传中断或文章写入失败时，客户端请求清理该批次的公开图片。草稿保存和批次移除在同一个数据库事务中完成，保存草稿后即使响应丢失也不会误删图片。
 - 直接调用 HTTP 时，用同一个 UUID 设置每张图的 `X-Upload-Batch` 请求头和文章的 `uploadBatch` 字段。中止时带原请求头及令牌调用 `DELETE /api/ai-upload`。不带批次的独立上传不参与回收。
 - 如果客户端崩溃或清理失败，后续带批次的上传会触发回收超过 24 小时未提交的批次图片。回收前图片仍可公开访问。
 
@@ -185,20 +187,24 @@ newSlug: renamed-post
 
 配套 [Blog Publisher Skill](../skills/blog-publisher/SKILL.md) 提供完整流程。写作时先从当前对话提炼用户明确表达的主题、读者、问题与结论；区分事实、推断和未验证信息，不补造用户经历或观点。保持用户平时的个人语气，优先参考用户提供的文本；不要把普通笔记改成通用营销文案。
 
-发布前先用 `list_posts` 搜索相近标题、关键词和标签，再读取候选文章，避免重复发布。配图优先使用用户提供或明确授权的素材；确认图片来源和可公开范围，检查正文图片是否独立成段。审核姓名、邮箱、住址、内部链接、截图、聊天记录、未公开项目、凭据和可识别第三方信息，必要时先脱敏或向用户确认。只有用户明确要求发布或更新后才进行 live write。
+发布前先用 `list_posts` 搜索相近标题、关键词和标签，再读取候选文章，避免重复发布。配图优先使用用户提供或明确授权的素材；确认图片来源和可公开范围，检查正文图片是否独立成段。审核姓名、邮箱、住址、内部链接、截图、聊天记录、未公开项目、凭据和可识别第三方信息，必要时先脱敏或向用户确认。只有用户明确要求保存或更新草稿后才写入。
 
 ## 直接调用 HTTP API
 
 所有请求都需要 Bearer 令牌。用 `GET /api/ai-posts` 查询作者的文章摘要（含 `status`），用 `GET /api/ai-posts/:slug` 查询正文和 `status`。
 
-创建文章使用 `POST /api/ai-posts`，更新使用 `PATCH /api/ai-posts/:slug`。更新 JSON 必须带 `expectedUpdatedAt`；dry-run 传 `dryRun: true`。含旧正文转换 warnings 的更新还必须经用户确认后传 `allowLossy: true`。
+每次写入包括预检都带 `protocol: "draft-v1"`。创建和更新分别使用 `mode: "draft-create"` 和 `mode: "draft-update"`，让旧服务拒绝请求。CLI 和 MCP 自动添加这些字段。先发送 `dryRun: true`，仅在 `data.protocol` 为 `draft-v1` 且 `data.dryRun` 为真时继续。成功保存返回 `data.status = "draft"`、`draftId`、`reviewUrl` 和 `updatedAt`。
+
+创建草稿使用 `POST /api/ai-posts`，更新使用 `PATCH /api/ai-posts/:slug`。更新 JSON 必须带 `expectedUpdatedAt`；dry-run 传 `dryRun: true`。含旧正文转换 warnings 的更新还必须经用户确认后传 `allowLossy: true`。
 
 ```sh
 curl -X POST "$AI_POST_URL/api/ai-posts" \
   -H "Authorization: Bearer $AI_POST_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"title":"Hello","slug":"hello","description":"示例摘要","tags":["写作"],"content":"正文 Markdown","source":"personal-notes"}'
+  -d '{"protocol":"draft-v1","mode":"draft-create","title":"Hello","slug":"hello","description":"示例摘要","tags":["写作"],"content":"正文 Markdown","source":"personal-notes"}'
 ```
+
+若使用批次上传，请用同一 UUID 设置上传请求头 `X-Upload-Batch` 和保存草稿时的 `uploadBatch` 字段。漏传时保存将被拒绝，避免未提交的配图被过期回收。
 
 图片上传使用 `POST /api/ai-upload`，请求体为图片原始字节，`Content-Type` 为 `image/png`、`image/jpeg`、`image/webp` 或 `image/gif`：
 
@@ -221,4 +227,5 @@ curl -X POST "$AI_POST_URL/api/ai-upload" \
 - `404`：更新目标不存在。
 - `409`：slug 冲突、版本时间冲突，或旧正文转换有损且尚未确认。
 - `413`：请求体或图片超过大小限制；`415`：图片类型不支持。
+- `426`：缺少 draft-v1 协议，请升级客户端。
 - `429`：请求频率限制；`500`：服务端写入或上传失败；`503`：站点缺少必要配置或归属用户。

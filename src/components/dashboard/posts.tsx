@@ -16,12 +16,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { buildMarkdownExport } from "@/components/dashboard/markdown-export";
+import dynamic from "next/dynamic";
+import { buildMarkdownExport, saveTextFile } from "@/components/dashboard/markdown-export";
 import {
   getManagedPost,
   listManagedPosts,
-  updateManagedPost,
+  listDrafts,
   setManagedPostStatus,
   listManagedPostRevisions,
   getManagedPostRevision,
@@ -31,6 +31,11 @@ import {
   type ManagedPostDetail,
   type ManagedPostSummary,
 } from "@/app/dashboard/actions";
+
+const DraftEditor = dynamic(() => import("./draft-editor"), {
+  loading: () => <p role="status">正在打开编辑器…</p>,
+});
+type DraftList = NonNullable<Awaited<ReturnType<typeof listDrafts>>["drafts"]>;
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat("zh-CN", {
@@ -42,16 +47,11 @@ function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
-function saveTextFile(filename: string, value: string) {
-  const url = URL.createObjectURL(new Blob([value], { type: "text/markdown;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-export default function PostsDashboardPage() {
+export default function PostsDashboardPage({
+  initialDraftId = null,
+}: {
+  initialDraftId?: string | null;
+}) {
   const [posts, setPosts] = useState<ManagedPostSummary[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
@@ -65,9 +65,11 @@ export default function PostsDashboardPage() {
   const [expandedSlug, setExpandedSlug] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, ManagedPostDetail>>({});
   const [busySlug, setBusySlug] = useState<string | null>(null);
-  const [editingSlug, setEditingSlug] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ title: "", description: "", tags: "", cover: "" });
-  const [saving, setSaving] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(initialDraftId);
+  const [drafts, setDrafts] = useState<DraftList>([]);
+  const [draftError, setDraftError] = useState("");
+  const [loadingDrafts, setLoadingDrafts] = useState(true);
+  const [reload, setReload] = useState(0);
   const [historySlug, setHistorySlug] = useState<string | null>(null);
   const [revisions, setRevisions] = useState<ManagedPostRevision[]>([]);
   const [revisionDetail, setRevisionDetail] = useState<ManagedRevisionDetail | null>(null);
@@ -98,6 +100,47 @@ export default function PostsDashboardPage() {
       active = false;
     };
   }, [query, source, from, to, page]);
+
+  const reloadDrafts = () => {
+    setLoadingDrafts(true);
+    setReload(v => v + 1);
+  };
+
+  useEffect(() => {
+    if (draftId) return;
+    let active = true;
+    void listDrafts()
+      .then(result => {
+        if (!active) return;
+        setDrafts(result.drafts ?? []);
+        setDraftError(result.ok ? "" : (result.message ?? "草稿列表读取失败。"));
+      })
+      .catch(() => {
+        if (active) setDraftError("草稿列表读取失败。");
+      })
+      .finally(() => {
+        if (active) setLoadingDrafts(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [draftId, reload]);
+
+  const openEditor = (id: string | null, notice = "") => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("draft", id);
+    else url.searchParams.delete("draft");
+    window.history.replaceState(null, "", url.href);
+    setDraftId(id);
+    setMessage(notice);
+    setHistorySlug(null);
+    setExpandedSlug(null);
+    if (!id) {
+      setLoadingDrafts(true);
+      void refreshList();
+    }
+    window.scrollTo?.(0, 0);
+  };
 
   const loadDetail = async (slug: string) => {
     const requestId = (detailRequestSeq.current[slug] ?? 0) + 1;
@@ -135,60 +178,6 @@ export default function PostsDashboardPage() {
     }
     const detail = await loadDetail(slug);
     if (detail) setExpandedSlug(slug);
-  };
-
-  const startEdit = (post: ManagedPostSummary) => {
-    setEditingSlug(post.slug);
-    setDraft({
-      title: post.title,
-      description: post.description,
-      tags: post.tags.join(", "),
-      cover: post.cover,
-    });
-  };
-
-  const saveEdit = async (post: ManagedPostSummary) => {
-    setSaving(true);
-    setMessage("");
-    const result = await updateManagedPost({
-      slug: post.slug,
-      expectedUpdatedAt: post.updatedAt,
-      title: draft.title,
-      description: draft.description,
-      tags: draft.tags.split(","),
-      cover: draft.cover,
-    });
-    setSaving(false);
-    if (!result.ok) {
-      setMessage(result.message ?? "文章保存失败。");
-      if (result.conflict) {
-        setEditingSlug(null);
-        const refreshed = await listManagedPosts({ query, source, from, to, page });
-        if (refreshed.ok) setPosts(refreshed.posts ?? []);
-        await invalidateDetail(post.slug);
-      }
-      return;
-    }
-    setPosts(current =>
-      current.map(item =>
-        item.slug === post.slug
-          ? {
-              ...item,
-              title: draft.title.trim(),
-              description: draft.description.trim(),
-              tags: draft.tags
-                .split(",")
-                .map(tag => tag.trim())
-                .filter(Boolean),
-              cover: draft.cover.trim(),
-              updatedAt: result.updatedAt ?? item.updatedAt,
-            }
-          : item,
-      ),
-    );
-    setEditingSlug(null);
-    setMessage("文章信息已保存，公开页面缓存已刷新。");
-    await invalidateDetail(post.slug);
   };
 
   const refreshList = async () => {
@@ -236,6 +225,7 @@ export default function PostsDashboardPage() {
           : (result.message ?? "状态更新失败。"),
       );
       await refreshList();
+      reloadDrafts();
       await invalidateDetail(post.slug);
     } finally {
       setLifecycleBusy(false);
@@ -243,18 +233,29 @@ export default function PostsDashboardPage() {
   };
 
   const restoreRevision = async (post: ManagedPostSummary, revisionId: string) => {
-    if (!window.confirm("恢复此版本的标题、摘要、封面、标签和正文？当前版本会保留。")) return;
+    const current = drafts.find(d => d.id === post.id);
+    if (
+      !window.confirm(
+        current
+          ? "用该版本替换现有草稿？原稿会保留在草稿历史中，线上文章不变。"
+          : "将该版本恢复到草稿？审核发布前不会影响线上文章。",
+      )
+    )
+      return;
     setLifecycleBusy(true);
     try {
       const result = await restoreManagedPostRevision({
         slug: post.slug,
         revisionId,
+        expectedDraftUpdatedAt: current?.updatedAt ?? null,
         expectedUpdatedAt: post.updatedAt,
       });
-      setMessage(result.ok ? "历史版本已恢复。" : (result.message ?? "恢复失败。"));
-      await refreshList();
-      await invalidateDetail(post.slug);
-      await openHistory(post.slug);
+      if (result.ok) openEditor(result.draftId ?? post.id);
+      else {
+        setMessage(result.message ?? "恢复失败，请核对最新版本后重试。");
+        reloadDrafts();
+        await refreshList();
+      }
     } finally {
       setLifecycleBusy(false);
     }
@@ -276,16 +277,19 @@ export default function PostsDashboardPage() {
     setMessage("Markdown 已下载；文件包含来源元数据和旧文转换警告。");
   };
 
+  if (draftId)
+    return <DraftEditor key={draftId} id={draftId} onClose={notice => openEditor(null, notice)} />;
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mb-2 text-sm font-medium uppercase tracking-[0.14em] text-primary">
-            Blog 2.0
+            Blog 3.0
           </p>
           <h1 className="text-3xl font-semibold tracking-tight">文章管理</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            搜索、预览和导出文章，维护文章信息、发布状态及历史版本。
+            新文章和改动都先保存为草稿。只有确认发布后，读者才能看到更新。
           </p>
         </div>
         <Button asChild variant="outline">
@@ -302,6 +306,51 @@ export default function PostsDashboardPage() {
         </Button>
       </header>
 
+      <section
+        aria-label="待审核草稿"
+        className="mb-8 overflow-hidden rounded-xl border bg-card shadow-sm"
+      >
+        <h2 className="flex items-center gap-2 bg-muted/40 px-5 py-3 font-semibold">
+          待审核草稿{" "}
+          {!loadingDrafts && !draftError && (
+            <span className="rounded-full bg-primary px-2 text-xs leading-5 text-primary-foreground">
+              {drafts.length}
+            </span>
+          )}
+        </h2>
+        {loadingDrafts ? (
+          <p role="status" className="p-5 text-sm">
+            正在读取草稿…
+          </p>
+        ) : draftError ? (
+          <p role="alert" className="p-5">
+            {draftError}{" "}
+            <Button variant="outline" onClick={reloadDrafts}>
+              重试
+            </Button>
+          </p>
+        ) : drafts.length === 0 ? (
+          <p className="p-5 text-sm text-muted-foreground">暂无待审核草稿。</p>
+        ) : (
+          <ul className="max-h-96 divide-y overflow-auto">
+            {drafts.map(d => (
+              <li key={d.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0 break-words">
+                  <h3 className="font-medium">{d.title}</h3>
+                  <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                    <code>/blogs/{d.slug}</code>
+                    <span>更新于 {formatDate(d.updatedAt)}</span>
+                  </div>
+                </div>
+                <Button disabled={lifecycleBusy} onClick={() => openEditor(d.id)} size="sm">
+                  审核草稿
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <h2 className="mb-3 text-xl font-semibold">正式文章</h2>
       <section className="mb-6 rounded-xl border bg-card p-4 shadow-sm" aria-label="文章筛选">
         <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_180px_160px_160px]">
           <label className="relative block">
@@ -437,13 +486,18 @@ export default function PostsDashboardPage() {
                   >
                     <Download className="mr-1.5 h-3.5 w-3.5" /> 导出 Markdown
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => startEdit(post)}>
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> 编辑信息
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={lifecycleBusy}
+                    onClick={() => openEditor(post.id)}
+                  >
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> 编辑草稿
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={lifecycleBusy || saving}
+                    disabled={lifecycleBusy}
                     onClick={() => void changeStatus(post)}
                   >
                     {post.status === "unpublished" ? "重新发布" : "下架"}
@@ -491,10 +545,10 @@ export default function PostsDashboardPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={lifecycleBusy || saving}
+                        disabled={lifecycleBusy || loadingDrafts || !!draftError}
                         onClick={() => void restoreRevision(post, revision.id)}
                       >
-                        恢复版本
+                        恢复到草稿
                       </Button>
                     </div>
                   ))}
@@ -513,49 +567,6 @@ export default function PostsDashboardPage() {
                     </div>
                   )}
                 </section>
-              )}
-
-              {editingSlug === post.slug && (
-                <div className="mt-5 grid gap-3 border-t pt-4 md:grid-cols-2">
-                  <label className="space-y-1 text-sm">
-                    <span>标题</span>
-                    <Input
-                      value={draft.title}
-                      onChange={event => setDraft({ ...draft, title: event.target.value })}
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm">
-                    <span>标签（逗号分隔）</span>
-                    <Input
-                      value={draft.tags}
-                      onChange={event => setDraft({ ...draft, tags: event.target.value })}
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm md:col-span-2">
-                    <span>摘要</span>
-                    <Textarea
-                      rows={3}
-                      value={draft.description}
-                      onChange={event => setDraft({ ...draft, description: event.target.value })}
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm md:col-span-2">
-                    <span>封面 URL</span>
-                    <Input
-                      value={draft.cover}
-                      onChange={event => setDraft({ ...draft, cover: event.target.value })}
-                    />
-                  </label>
-                  <div className="flex gap-2 md:col-span-2">
-                    <Button onClick={() => void saveEdit(post)} disabled={saving}>
-                      {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      保存信息
-                    </Button>
-                    <Button variant="ghost" onClick={() => setEditingSlug(null)} disabled={saving}>
-                      取消
-                    </Button>
-                  </div>
-                </div>
               )}
 
               {expandedSlug === post.slug && details[post.slug] && (

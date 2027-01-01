@@ -1,4 +1,4 @@
-import type { Post, PostContent, PostRevision, Prisma } from "@prisma/client";
+import type { Post, PostContent, Prisma } from "@prisma/client";
 
 type EditablePost = Pick<
   Post,
@@ -23,22 +23,4 @@ export async function savePostRevision(tx: Prisma.TransactionClient, post: Edita
       content: post.postcontent.content as Prisma.InputJsonValue | null,
     },
   });
-}
-
-export function revisionPostData(revision: PostRevision): Prisma.PostUpdateManyMutationInput {
-  return {
-    title: revision.title,
-    description: revision.description,
-    cover: revision.cover,
-    metadata: revision.metadata,
-    provenance: revision.provenance,
-  };
-}
-
-export function revisionContentData(revision: PostRevision): Prisma.PostContentUpdateInput {
-  return {
-    format: revision.format,
-    markdown: revision.markdown,
-    content: revision.content as Prisma.InputJsonValue | null,
-  };
 }

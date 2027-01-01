@@ -196,3 +196,44 @@ model BlogUpload {
   pending   Int?     @default(0)
   updatedAt DateTime @updatedAt
 }
+
+// The draft id is also the future (or existing) Post id.
+model PostDraft {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String    @db.ObjectId
+  baseUpdatedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime
+
+  slug        String             @unique
+  title       String
+  description String
+  cover       String?
+  metadata    PostMetadata
+  provenance  PostProvenance?
+  format      PostContentFormat?
+  markdown    String?
+  content     Json?
+
+  @@index([userId, updatedAt])
+}
+
+model PostDraftRevision {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  draftId   String   @db.ObjectId
+  userId    String   @db.ObjectId
+  createdAt DateTime @default(now())
+  updatedAt DateTime
+
+  slug        String
+  title       String
+  description String
+  cover       String?
+  metadata    PostMetadata
+  provenance  PostProvenance?
+  format      PostContentFormat?
+  markdown    String?
+  content     Json?
+
+  @@index([draftId, createdAt])
+}

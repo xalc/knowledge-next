@@ -4,6 +4,7 @@ import path from "node:path";
 import matter from "gray-matter";
 import { marked } from "marked";
 
+const DRAFT_PROTOCOL = "draft-v1";
 const MAX_MARKDOWN_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGES_PER_POST = 20;
@@ -236,7 +237,12 @@ export function readPostFile(file, options = {}) {
   if (imagesByPath.size > MAX_IMAGES_PER_POST)
     throw new Error(`本地图片数量超过上限：最多 ${MAX_IMAGES_PER_POST} 张`);
 
-  const payload = { mode };
+  const payload = { mode, protocol: DRAFT_PROTOCOL };
+  if (metadata.draftId !== undefined) {
+    if (typeof metadata.draftId !== "string" || !metadata.draftId.trim())
+      throw new Error("draftId 必须是非空字符串");
+    payload.draftId = metadata.draftId.trim();
+  }
   for (const key of ["title", "slug", "description", "source", "agent", "model", "newSlug"]) {
     if (typeof metadata[key] === "string" && metadata[key].trim())
       payload[key] = metadata[key].trim();
@@ -293,8 +299,57 @@ async function request(config, fetchImpl, endpoint, options = {}) {
   return body.data;
 }
 
+function requirePreflight(data) {
+  if (
+    data?.protocol !== DRAFT_PROTOCOL ||
+    data.dryRun !== true ||
+    typeof data.slug !== "string" ||
+    !data.slug.trim()
+  )
+    throw new Error("服务端未确认 draft-v1 预检，已停止图片上传和草稿写入");
+  return data;
+}
+
+function requireSavedDraft(data) {
+  if (
+    data?.protocol !== DRAFT_PROTOCOL ||
+    data.status !== "draft" ||
+    ![data.id, data.draftId, data.slug, data.updatedAt].every(
+      value => typeof value === "string" && value.trim(),
+    ) ||
+    data.reviewUrl !== `/dashboard/posts?draft=${encodeURIComponent(data.draftId)}`
+  )
+    throw new Error("服务端未返回有效的草稿确认，请到后台核对后再操作");
+  validateExpectedUpdatedAt(data.updatedAt);
+  return data;
+}
+
 export function createApiClient(config, fetchImpl = globalThis.fetch) {
   if (typeof fetchImpl !== "function") throw new Error("当前 Node.js 环境不支持 fetch");
+  // Reuse a local image preflight once, only on the same client and route.
+  const preflights = new WeakMap();
+  async function write(endpoint, method, payload, proof) {
+    // Legacy servers ignore protocol but reject unknown modes. A rollout
+    // between preflight and submit must never turn a draft into a live post.
+    const body = {
+      ...payload,
+      protocol: DRAFT_PROTOCOL,
+      mode: method === "PATCH" ? "draft-update" : "draft-create",
+    };
+    const send = dryRun =>
+      request(config, fetchImpl, endpoint, {
+        method,
+        body: JSON.stringify({ ...body, dryRun }),
+      });
+    if (body.dryRun === true) {
+      const preview = requirePreflight(await send(true));
+      preflights.set(preview, endpoint);
+      return preview;
+    }
+    if (preflights.get(proof) === endpoint) preflights.delete(proof);
+    else requirePreflight(await send(true));
+    return requireSavedDraft(await send(false));
+  }
   return {
     /** @param {{ q?: string, tag?: string, page?: number, limit?: number }} [filters] */
     async listPosts({ q, tag, page = 1, limit = 20 } = {}) {
@@ -309,18 +364,12 @@ export function createApiClient(config, fetchImpl = globalThis.fetch) {
       if (!slug?.trim()) throw new Error("get 需要文章 slug");
       return request(config, fetchImpl, `/api/ai-posts/${encodeURIComponent(slug)}`);
     },
-    async create(payload) {
-      return request(config, fetchImpl, "/api/ai-posts", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+    async create(payload, proof = undefined) {
+      return write("/api/ai-posts", "POST", payload, proof);
     },
-    async update(slug, payload) {
+    async update(slug, payload, proof = undefined) {
       validateExpectedUpdatedAt(payload.expectedUpdatedAt);
-      return request(config, fetchImpl, `/api/ai-posts/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
+      return write(`/api/ai-posts/${encodeURIComponent(slug)}`, "PATCH", payload, proof);
     },
     async discardUploads(batch) {
       return request(config, fetchImpl, "/api/ai-upload", {
@@ -389,12 +438,12 @@ export async function publishFile(client, file, options = {}) {
     post.mode === "update"
       ? await client.update(slug, { ...previewPayload, dryRun: true })
       : await client.create({ ...previewPayload, dryRun: true });
-  if (previewData?.dryRun !== true) throw new Error("服务端未确认预检，已停止图片上传和发布");
+  requirePreflight(previewData);
   if (options.dryRun) {
     return {
       dryRun: true,
       mode: post.mode,
-      slug: previewData.slug ?? slug,
+      slug: previewData.slug,
       imageCount: post.imagesByPath.size,
       warnings: Array.isArray(previewData.warnings) ? previewData.warnings : [],
     };
@@ -409,7 +458,10 @@ export async function publishFile(client, file, options = {}) {
     if (payload.content !== undefined) payload.content = post.render(uploaded);
     if (post.coverIsLocal) payload.cover = uploaded.get(post.localRefs.get(post.originalCover));
     const data =
-      post.mode === "update" ? await client.update(slug, payload) : await client.create(payload);
+      post.mode === "update"
+        ? await client.update(slug, payload, previewData)
+        : await client.create(payload, previewData);
+    requireSavedDraft(data);
     return {
       dryRun: false,
       mode: post.mode,
@@ -435,9 +487,8 @@ export async function publishFile(client, file, options = {}) {
 
 export function formatPublishResult(baseUrl, result) {
   const summary = result.dryRun
-    ? `检查通过：${result.mode} /blogs/${result.slug}，${result.imageCount} 张本地图片，未上传或发布`
-    : (result.mode === "update" ? "已更新" : "已发布") +
-      `：${baseUrl}/blogs/${result.data?.slug ?? result.slug}`;
+    ? `检查通过：${result.mode} ${result.slug}，${result.imageCount} 张本地图片，未上传或保存草稿`
+    : `已保存草稿，待审核：${baseUrl}${result.data.reviewUrl}\ndraftId: ${result.data.draftId}\nexpectedUpdatedAt: ${result.data.updatedAt}`;
   return result.warnings?.length
     ? `${summary}\n转换警告：\n${result.warnings.map(warning => `- ${warning}`).join("\n")}`
     : summary;

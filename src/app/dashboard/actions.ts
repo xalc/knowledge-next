@@ -2,12 +2,21 @@
 
 import { revalidateTag } from "next/cache";
 import type { PostStatus } from "@prisma/client";
+import { PendingImageError } from "@/lib/blogs/uploads";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/dal";
 import { contentAsMarkdown } from "@/lib/blogs/content-markdown";
 import { isSupportedCoverUrl } from "@/lib/blogs/cover";
 import { publicationStatus } from "@/lib/blogs/publication";
-import { revisionContentData, revisionPostData, savePostRevision } from "@/lib/blogs/revisions";
+import {
+  finishDraft,
+  fromPost,
+  nextVersion,
+  snapshot,
+  storeDraft,
+  type Snapshot,
+} from "@/lib/blogs/drafts";
+import { isValidSlug, validateMarkdown, AI_POST_MAX_BODY_BYTES } from "@/lib/blogs/validation";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -79,6 +88,7 @@ export type ManagedRevisionDetail = ManagedPostRevision & { markdown: string; wa
 
 type ManagedMutationResult = {
   ok: boolean;
+  draftId?: string;
   conflict?: boolean;
   message?: string;
   updatedAt?: string;
@@ -95,7 +105,12 @@ function conflictResult(): ManagedMutationResult {
 }
 
 function transactionConflict(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error.code === "P2034" || error.code === "P2002")
+  );
 }
 
 function revisionSummary(revision: {
@@ -301,30 +316,25 @@ export async function updateManagedPost(input: {
       };
     }
 
-    const metadata = post.metadata as unknown as Record<string, unknown>;
     const tags = Array.from(new Set(input.tags.map(tag => tag.trim()).filter(Boolean)));
     if (tags.length > 30 || tags.some(tag => tag.length > 80))
       return { ok: false, message: "最多 30 个标签，每个标签不能超过 80 个字符。" };
-    const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
-    const result = await prisma.$transaction(async tx => {
-      const changed = await tx.post.updateMany({
-        where: { id: post.id, userId: user.id, updatedAt: expectedUpdatedAt },
-        data: {
+    const prior = await prisma.postDraft.findUnique({ where: { id: post.id, userId: user.id } });
+    if (prior || post.updatedAt.getTime() !== expectedUpdatedAt.getTime()) return conflictResult();
+    return saved(
+      await storeDraft(
+        user.id,
+        {
+          ...fromPost(post),
           title: input.title.trim(),
           description: input.description.trim(),
           cover,
-          metadata: { ...metadata, tags } as never,
-          updatedAt,
+          metadata: { ...post.metadata, tags },
         },
-      });
-      if (changed.count === 1) await savePostRevision(tx, post);
-      return changed;
-    });
-
-    if (result.count !== 1) return conflictResult();
-
-    revalidateTag("posts", { expire: 0 });
-    return { ok: true, updatedAt: updatedAt.toISOString() };
+        null,
+        post,
+      ),
+    );
   } catch (error) {
     if (transactionConflict(error)) return conflictResult();
     console.error("更新文章信息失败:", error);
@@ -351,11 +361,28 @@ export async function setManagedPostStatus(input: {
 
   try {
     const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
-    const result = await prisma.post.updateMany({
-      where: { slug: input.slug, userId: user.id, updatedAt: expectedUpdatedAt },
-      data: { status: input.status, updatedAt },
+    const result = await prisma.$transaction(async tx => {
+      const post = await tx.post.findFirst({
+        where: { slug: input.slug, userId: user.id, updatedAt: expectedUpdatedAt },
+        select: { id: true },
+      });
+      if (!post) return false;
+      const changed = await tx.post.updateMany({
+        where: { id: post.id, userId: user.id, updatedAt: expectedUpdatedAt },
+        data: { status: input.status, updatedAt },
+      });
+      if (changed.count !== 1) return false;
+      // Visibility alone doesn't change the body. Invalidate any open approval.
+      const draft = await tx.postDraft.findUnique({ where: { id: post.id, userId: user.id } });
+      if (draft?.baseUpdatedAt?.getTime() === expectedUpdatedAt.getTime()) {
+        await tx.postDraft.updateMany({
+          where: { id: post.id, userId: user.id, updatedAt: draft.updatedAt },
+          data: { baseUpdatedAt: updatedAt, updatedAt: nextVersion(draft.updatedAt) },
+        });
+      }
+      return true;
     });
-    if (result.count !== 1) return conflictResult();
+    if (!result) return conflictResult();
     revalidateTag("posts", { expire: 0 });
     return { ok: true, updatedAt: updatedAt.toISOString() };
   } catch (error) {
@@ -423,6 +450,7 @@ export async function getManagedPostRevision(
 export async function restoreManagedPostRevision(input: {
   slug: string;
   revisionId: string;
+  expectedDraftUpdatedAt?: string | null;
   expectedUpdatedAt: string;
 }): Promise<ManagedMutationResult> {
   const user = await verifySession();
@@ -447,26 +475,223 @@ export async function restoreManagedPostRevision(input: {
       where: { id: input.revisionId, postId: post.id },
     });
     if (!revision) return { ok: false, message: "版本不存在。" };
-    const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
-    const restored = await prisma.$transaction(async tx => {
-      const result = await tx.post.updateMany({
-        where: { id: post.id, userId: user.id, updatedAt: expectedUpdatedAt },
-        data: { ...revisionPostData(revision), updatedAt },
-      });
-      if (result.count !== 1) return false;
-      await savePostRevision(tx, post);
-      await tx.postContent.update({
-        where: { id: post.contentId },
-        data: revisionContentData(revision),
-      });
-      return true;
-    });
-    if (!restored) return conflictResult();
-    revalidateTag("posts", { expire: 0 });
-    return { ok: true, updatedAt: updatedAt.toISOString() };
+    const prior = await prisma.postDraft.findUnique({ where: { id: post.id, userId: user.id } });
+    if (
+      post.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
+      (prior?.updatedAt.toISOString() ?? null) !== (input.expectedDraftUpdatedAt ?? null)
+    )
+      return conflictResult();
+    return saved(
+      await storeDraft(user.id, snapshot({ ...revision, slug: post.slug }), prior, post),
+    );
   } catch (error) {
     if (transactionConflict(error)) return conflictResult();
     console.error("恢复文章历史版本失败:", error);
     return { ok: false, message: "恢复版本失败，请稍后重试。" };
   }
+}
+
+export type DraftDetail = Omit<ManagedPostDetail, "status"> & {
+  status: "draft";
+  draftId: string;
+  active: boolean;
+  legacyContent?: unknown;
+  liveStatus?: PostStatus;
+  outdated: boolean;
+  history: { id: string; title: string; createdAt: string }[];
+};
+type DraftResult = { ok: boolean; message?: string; draft?: DraftDetail };
+type Version = { id: string; expectedUpdatedAt: string };
+const denied = { ok: false, message: "请先登录作者账号。" };
+const missing = { ok: false, message: "文章或草稿不存在，或无权查看。" };
+const validId = (v: unknown): v is string => typeof v === "string" && /^[a-f\d]{24}$/i.test(v);
+function saved({ id, updatedAt }: { id: string; updatedAt: Date }): ManagedMutationResult {
+  return { ok: true, draftId: id, updatedAt: updatedAt.toISOString() };
+}
+
+export async function listDrafts(): Promise<{
+  ok: boolean;
+  message?: string;
+  drafts?: { id: string; title: string; slug: string; updatedAt: string }[];
+}> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return denied;
+  const rows = await prisma.postDraft.findMany({
+    where: { userId: user.id },
+    select: { id: true, title: true, slug: true, updatedAt: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  return { ok: true, drafts: rows.map(d => ({ ...d, updatedAt: d.updatedAt.toISOString() })) };
+}
+
+async function current(userId: string, id: string) {
+  const where = { id, userId };
+  const draft = await prisma.postDraft.findUnique({ where });
+  const post = await prisma.post.findFirst({ where, include: { postcontent: true } });
+  return { draft, post };
+}
+
+async function detail(id: string, revisionId?: string): Promise<DraftResult> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return denied;
+  if (!validId(id)) return missing;
+  const { draft, post } = await current(user.id, id);
+  const record = draft ?? post;
+  if (!record) return missing;
+  const where = { draftId: id, userId: user.id };
+  const values = revisionId
+    ? await prisma.postDraftRevision.findFirst({ where: { ...where, id: revisionId } })
+    : (draft ?? fromPost(post!));
+  if (!values) return missing;
+  const rows = await prisma.postDraftRevision.findMany({
+    where,
+    select: { id: true, title: true, createdAt: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const view = { ...record, ...snapshot(values) };
+  const { markdown, warnings, format } = contentAsMarkdown(values);
+  return {
+    ok: true,
+    draft: {
+      ...toSummary(view),
+      status: "draft",
+      active: !!draft,
+      ...(format === "tiptap" ? { legacyContent: values.content } : {}),
+      liveStatus: post ? publicationStatus(post.status) : undefined,
+      outdated: !!draft && draft.baseUpdatedAt?.getTime() !== post?.updatedAt.getTime(),
+      draftId: id,
+      markdown,
+      warnings,
+      provenance: getProvenance(view),
+      history: rows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
+    },
+  };
+}
+export async function getDraft(id: string) {
+  return detail(id);
+}
+export async function getDraftRevision(id: string, revisionId: string): Promise<DraftResult> {
+  return validId(revisionId) ? detail(id, revisionId) : missing;
+}
+
+async function change(
+  input: Version,
+  operation: (userId: string, expected: Date) => Promise<ManagedMutationResult>,
+): Promise<ManagedMutationResult> {
+  const user = await verifySession();
+  if (!isAuthor(user)) return denied;
+  const expected = readVersion(input?.expectedUpdatedAt);
+  if (!expected || !validId(input.id)) return missing;
+  try {
+    return await operation(user.id, expected);
+  } catch (error) {
+    if (transactionConflict(error)) return conflictResult();
+    if (error instanceof PendingImageError) return { ok: false, message: error.message };
+    console.error("草稿操作失败", error instanceof Error ? error.name : "unknown");
+    return { ok: false, message: "草稿操作失败，请重新读取后再试。" };
+  }
+}
+
+type Edit = Version & {
+  title: string;
+  slug: string;
+  description: string;
+  tags: string[];
+  cover: string;
+  markdown: string;
+  allowLossy?: boolean;
+};
+export async function saveDraft(input: Edit) {
+  return change(input, async (userId, expected) => {
+    const { draft, post } = await current(userId, input.id);
+    const record = draft ?? post;
+    if (!record || record.updatedAt.getTime() !== expected.getTime()) return conflictResult();
+    const values = draft ? snapshot(draft) : fromPost(post!);
+    const { title, slug, description, cover, markdown } = input;
+    if (
+      typeof title !== "string" ||
+      !title.trim() ||
+      title.length > 200 ||
+      typeof description !== "string" ||
+      !description.trim() ||
+      description.length > 2000 ||
+      typeof slug !== "string" ||
+      (!isValidSlug(slug) && slug !== record.slug) ||
+      typeof cover !== "string" ||
+      (cover !== (record.cover ?? "") && !isSupportedCoverUrl(cover)) ||
+      !Array.isArray(input.tags) ||
+      !input.tags.every(t => typeof t === "string" && t.length <= 80)
+    )
+      return { ok: false, message: "请检查标题、摘要、网址、标签和封面。" };
+    const tags = Array.from(new Set(input.tags.map(t => t.trim()).filter(Boolean)));
+    if (tags.length > 30) return { ok: false, message: "最多 30 个标签。" };
+    if (
+      slug !== record.slug &&
+      slug !== post?.slug &&
+      ((await prisma.post.findUnique({ where: { slug } })) ||
+        (await prisma.postSlug.findUnique({ where: { slug } })) ||
+        (await prisma.postDraft.findUnique({ where: { slug } })))
+    )
+      return { ok: false, message: "网址已被占用，请修改后再保存。" };
+    const original = contentAsMarkdown(values);
+    if (markdown !== original.markdown) {
+      if (
+        typeof markdown !== "string" ||
+        Buffer.byteLength(markdown) > AI_POST_MAX_BODY_BYTES ||
+        !markdown.trim()
+      )
+        return { ok: false, message: "请填写不超过 1 MB 的正文。" };
+      const invalid = validateMarkdown(markdown);
+      if (invalid) return { ok: false, message: invalid };
+      if (original.warnings.length && input.allowLossy !== true)
+        return { ok: false, message: "请先确认旧文转换风险。" };
+      values.markdown = markdown;
+      values.format = "markdown";
+      values.content = null;
+    }
+    const next: Snapshot = {
+      ...values,
+      title: title.trim(),
+      slug,
+      description: description.trim(),
+      cover,
+      metadata: { ...values.metadata, tags },
+    };
+    return saved(await storeDraft(userId, next, draft, post));
+  });
+}
+
+export async function restoreDraftRevision(input: Version & { revisionId: string }) {
+  return change(input, async (userId, expected) => {
+    if (!validId(input.revisionId)) return missing;
+    const { draft, post } = await current(userId, input.id);
+    if ((draft ?? post)?.updatedAt.getTime() !== expected.getTime()) return conflictResult();
+    const revision = await prisma.postDraftRevision.findFirst({
+      where: { userId, draftId: input.id, id: input.revisionId },
+    });
+    if (!revision) return missing;
+    const restored = snapshot(revision);
+    // A historic path may now be a permanent redirect or belong to someone else.
+    if (
+      post &&
+      restored.slug !== post.slug &&
+      ((await prisma.postSlug.findUnique({ where: { slug: restored.slug } })) ||
+        (await prisma.post.findUnique({ where: { slug: restored.slug } })))
+    )
+      restored.slug = post.slug;
+    return saved(await storeDraft(userId, restored, draft, post));
+  });
+}
+export async function discardDraft(input: Version) {
+  return change(input, async (userId, expected) => {
+    await finishDraft(userId, input.id, expected, false);
+    return { ok: true };
+  });
+}
+export async function publishDraft(input: Version) {
+  return change(input, async (userId, expected) => {
+    const updatedAt = await finishDraft(userId, input.id, expected, true);
+    revalidateTag("posts", { expire: 0 });
+    return { ok: true, updatedAt: updatedAt?.toISOString() };
+  });
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { revalidateTag } from "next/cache";
+
 import { Prisma, type Post } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
@@ -8,15 +8,13 @@ import {
   isAiPostConfigured,
 } from "@/lib/ai-post-auth";
 import { contentAsMarkdown } from "./content-markdown";
-import { isSiteImagePath, isSupportedCoverUrl } from "./cover";
+import { isSupportedCoverUrl } from "./cover";
 import { publicationStatus } from "./publication";
-import { savePostRevision } from "./revisions";
-import { validBatch, commitUploads, discardUploads } from "./uploads";
-import { marked } from "marked";
+import { storeDraft, fromPost, snapshot } from "./drafts";
+import { validBatch, discardUploads, PendingImageError } from "./uploads";
 
-export const AI_POST_MAX_BODY_BYTES = 1024 * 1024;
-
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+import { isValidSlug, validateMarkdown, AI_POST_MAX_BODY_BYTES } from "./validation";
+export { AI_POST_MAX_BODY_BYTES };
 const UPDATABLE_FIELDS = [
   "title",
   "description",
@@ -54,7 +52,7 @@ function fail(status: number, message: string, data?: Record<string, unknown>): 
 
 function success(data: Record<string, unknown>, message: string): NextResponse {
   return NextResponse.json(
-    { ok: true, code: 200, message, data },
+    { ok: true, code: 200, message, data: { protocol: "draft-v1", ...data } },
     { status: 200, headers: { "Cache-Control": "private, no-store" } },
   );
 }
@@ -73,10 +71,6 @@ function limitedResponse(
 
 function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isValidSlug(value: string): boolean {
-  return value !== "new" && value.length <= 120 && SLUG_PATTERN.test(value);
 }
 
 function normalizeTagsInput(value: unknown): string[] | null {
@@ -107,35 +101,6 @@ function validText(value: unknown, field: string, max: number): string | NextRes
   if (typeof value !== "string" || !value.trim()) return fail(400, `${field} 不能为空`);
   if (value.length > max) return fail(400, `${field} 长度不能超过 ${max} 个字符`);
   return value;
-}
-
-function validateMarkdown(content: string): NextResponse | null {
-  try {
-    const tokens = marked.lexer(content, { gfm: true });
-    if (!tokens.some(token => token.type !== "space" && token.type !== "def")) {
-      return fail(400, "正文为空");
-    }
-    let problem = "";
-    marked.walkTokens(tokens, token => {
-      if (token.type === "html") problem = "不支持原始 HTML";
-      if (
-        token.type === "image" &&
-        !isSiteImagePath(token.href) &&
-        !/^https?:\/\//i.test(token.href)
-      ) {
-        problem = "请先上传图片并使用 HTTP、HTTPS 或本站图片地址";
-      }
-      if (token.type === "link") {
-        const href = token.href.replace(/[\p{Cc}\s]/gu, "");
-        if (/^[a-z][a-z\d+.-]*:/i.test(href) && !/^(https?:|mailto:|tel:)/i.test(href)) {
-          problem = "不支持该链接协议";
-        }
-      }
-    });
-    return problem ? fail(400, `正文 Markdown 校验失败：${problem}`) : null;
-  } catch {
-    return fail(400, "正文 Markdown 校验失败，请检查正文内容");
-  }
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -231,6 +196,20 @@ async function getOwner(): Promise<Owner | NextResponse> {
   }
 }
 
+function savedDraft({ id, updatedAt }: { id: string; updatedAt: Date }, slug: string) {
+  return success(
+    {
+      id,
+      draftId: id,
+      slug,
+      status: "draft",
+      updatedAt: updatedAt.toISOString(),
+      reviewUrl: `/dashboard/posts?draft=${id}`,
+    },
+    "已保存草稿，待审核",
+  );
+}
+
 async function createPost(payload: JsonObject, owner: Owner): Promise<NextResponse> {
   const title = validText(payload.title, "title", 200);
   if (title instanceof NextResponse) return title;
@@ -247,7 +226,7 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
   const content = validText(payload.content, "content", AI_POST_MAX_BODY_BYTES);
   if (content instanceof NextResponse) return content;
   const contentError = validateMarkdown(content);
-  if (contentError) return contentError;
+  if (contentError) return fail(400, contentError);
 
   let cover = "";
   if (payload.cover !== undefined) {
@@ -262,7 +241,8 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
   try {
     if (
       (await prisma.post.findUnique({ where: { slug }, select: { id: true } })) ||
-      (await prisma.postSlug.findUnique({ where: { slug } }))
+      (await prisma.postSlug.findUnique({ where: { slug } })) ||
+      (await prisma.postDraft.findUnique({ where: { slug }, select: { id: true } }))
     ) {
       return fail(409, "slug 已存在，请使用其他 slug");
     }
@@ -270,60 +250,31 @@ async function createPost(payload: JsonObject, owner: Owner): Promise<NextRespon
     const now = new Date();
     if (payload.dryRun) return success({ slug, dryRun: true }, "新文章检查通过");
 
-    const post = await prisma.$transaction(async tx => {
-      const postContent = await tx.postContent.create({
-        data: { format: "markdown", markdown: content },
-      });
-      const created = await tx.post.create({
-        data: {
-          userId: owner.id,
-          contentId: postContent.id,
-          slug,
-          status: "published",
-          title,
-          description,
-          cover,
-          metadata: {
-            date: now.toISOString().slice(0, 10),
-            tags,
-            author: owner.name,
-          },
-          ...(provenance ? { provenance } : {}),
-          stats: { views: 0, likes: 0 },
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      await tx.postSlug.create({ data: { slug, postId: created.id } });
-      await commitUploads(tx, payload.uploadBatch);
-      return created;
-    });
-    revalidateTag("posts", { expire: 0 });
-
-    return success(
+    const draft = await storeDraft(
+      owner.id,
       {
-        id: post.id,
+        title,
         slug,
-        url: `/blogs/${slug}`,
-        created: true,
-        updatedFields: [
-          "title",
-          "slug",
-          "description",
-          "tags",
-          ...(payload.cover !== undefined ? ["cover"] : []),
-          "content",
-        ],
-        updatedAt: post.updatedAt.toISOString(),
+        description,
+        cover,
+        metadata: { date: now.toISOString().slice(0, 10), author: owner.name, tags, excerpt: null },
+        provenance: provenance ? { agent: null, model: null, ...provenance } : null,
+        format: "markdown",
+        markdown: content,
+        content: null,
       },
-      "发布成功",
+      null,
+      null,
+      payload.uploadBatch,
     );
+    return savedDraft(draft, slug);
   } catch (error) {
+    if (error instanceof PendingImageError) return fail(409, error.message);
     if (isUniqueConstraintError(error)) return fail(409, "slug 已存在，请使用其他 slug");
     if (isTransactionConflictError(error))
-      return fail(409, "并发发布冲突，请重新检查 slug 和图片批次");
+      return fail(409, "并发保存冲突，请重新检查 slug 和图片批次");
     safeLog("AI Post 创建失败:", error);
-    return fail(500, "发布失败，请稍后重试");
+    return fail(500, "草稿保存失败，请稍后重试");
   }
 }
 
@@ -384,7 +335,7 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
     const value = validText(payload.content, "content", AI_POST_MAX_BODY_BYTES);
     if (value instanceof NextResponse) return value;
     const contentError = validateMarkdown(value);
-    if (contentError) return contentError;
+    if (contentError) return fail(400, contentError);
     content = value;
   }
   let newSlug: string | undefined;
@@ -396,12 +347,16 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
   }
 
   try {
-    const post = await prisma.post.findUnique({
+    const live = await prisma.post.findUnique({
       where: { slug },
       include: { postcontent: true },
     });
+    const draft = await prisma.postDraft.findUnique({ where: live ? { id: live.id } : { slug } });
+    const post = draft ? { ...draft, postcontent: draft } : live;
     if (!post) return fail(404, "文章不存在");
     if (post.userId !== owner.id) return fail(403, "无权修改该文章");
+    if (payload.draftId !== undefined && payload.draftId !== draft?.id)
+      return fail(409, "草稿已变化，请重新读取");
     if (post.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
       return fail(409, "文章已被其他请求更新，请重新读取后再修改", {
         updatedAt: post.updatedAt.toISOString(),
@@ -413,13 +368,14 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
     }
 
     const currentSlug = post.slug;
-    if (newSlug && newSlug !== currentSlug) {
+    if (newSlug && newSlug !== currentSlug && newSlug !== live?.slug) {
       const conflict = await prisma.post.findUnique({
         where: { slug: newSlug },
         select: { id: true },
       });
       if (
         (conflict && conflict.id !== post.id) ||
+        (await prisma.postDraft.findUnique({ where: { slug: newSlug }, select: { id: true } })) ||
         (await prisma.postSlug.findUnique({ where: { slug: newSlug } }))
       )
         return fail(409, "newSlug 已被占用，请使用其他 slug");
@@ -450,68 +406,24 @@ async function updatePost(payload: JsonObject, owner: Owner): Promise<NextRespon
       );
     }
 
-    const now = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
-    const updateData: Prisma.PostUpdateManyMutationInput = { updatedAt: now };
-    if (title !== undefined) updateData.title = title;
-    if (description !== undefined) updateData.description = description;
-    if (cover !== undefined) updateData.cover = cover;
-    if (newSlug !== undefined && newSlug !== currentSlug) updateData.slug = newSlug;
-    if (tags !== undefined) {
-      updateData.metadata = { ...post.metadata, tags };
+    const values = draft ? snapshot(draft) : fromPost(live!);
+    if (title !== undefined) values.title = title;
+    if (description !== undefined) values.description = description;
+    if (cover !== undefined) values.cover = cover;
+    if (newSlug) values.slug = newSlug;
+    if (tags) values.metadata = { ...values.metadata, tags };
+    if (provenance) values.provenance = { agent: null, model: null, ...provenance };
+    if (content !== undefined) {
+      values.format = "markdown";
+      values.markdown = content;
+      values.content = null;
     }
-    if (provenance !== undefined) updateData.provenance = provenance;
-
-    const result = await prisma.$transaction(async tx => {
-      const compareAndSwap = await tx.post.updateMany({
-        where: { id: post.id, userId: owner.id, updatedAt: expectedUpdatedAt },
-        data: updateData,
-      });
-      if (compareAndSwap.count !== 1) return false;
-      await savePostRevision(tx, post);
-      if (newSlug && newSlug !== currentSlug) {
-        await tx.postSlug.upsert({
-          where: { slug: currentSlug },
-          create: { slug: currentSlug, postId: post.id },
-          update: {},
-        });
-        await tx.postSlug.create({ data: { slug: newSlug, postId: post.id } });
-      }
-      await commitUploads(tx, payload.uploadBatch);
-
-      if (content !== undefined) {
-        await tx.postContent.update({
-          where: { id: post.contentId },
-          data: { format: "markdown", markdown: content },
-        });
-      }
-      return true;
-    });
-    if (!result) return fail(409, "文章已被其他请求更新，请重新读取后再修改");
-
-    revalidateTag("posts", { expire: 0 });
-    const finalSlug = newSlug ?? currentSlug;
-    return success(
-      {
-        id: post.id,
-        slug: finalSlug,
-        url: `/blogs/${finalSlug}`,
-        created: false,
-        updatedFields: [
-          ...(title !== undefined ? ["title"] : []),
-          ...(newSlug !== undefined && newSlug !== currentSlug ? ["slug"] : []),
-          ...(description !== undefined ? ["description"] : []),
-          ...(tags !== undefined ? ["tags"] : []),
-          ...(cover !== undefined ? ["cover"] : []),
-          ...(content !== undefined ? ["content"] : []),
-          ...(["source", "agent", "model"].some(key => payload[key] !== undefined)
-            ? ["provenance"]
-            : []),
-        ],
-        updatedAt: now.toISOString(),
-      },
-      "更新成功",
+    return savedDraft(
+      await storeDraft(owner.id, values, draft, live, payload.uploadBatch),
+      values.slug,
     );
   } catch (error) {
+    if (error instanceof PendingImageError) return fail(409, error.message);
     if (isUniqueConstraintError(error)) return fail(409, "slug 已被占用，请使用其他 slug");
     if (isTransactionConflictError(error))
       return fail(409, "文章已被其他请求更新，请重新读取后再修改");
@@ -528,6 +440,9 @@ export async function processAiPostPayload(
   if (!isAiPostConfigured()) return fail(503, "AI Post 未配置");
   if (!isPlainObject(payload)) return fail(400, "请求体必须是 JSON 对象");
 
+  if (payload.protocol !== "draft-v1") return fail(426, "请升级客户端并使用 draft-v1 草稿协议");
+  if (["status", "publish", "published", "approve"].some(key => key in payload))
+    return fail(400, "此接口仅可保存草稿");
   if (payload.uploadBatch !== undefined && !validBatch(payload.uploadBatch))
     return fail(400, "图片批次无效");
   if (payload.dryRun !== undefined && typeof payload.dryRun !== "boolean") {
@@ -538,11 +453,16 @@ export async function processAiPostPayload(
   }
   if (payload.slug === "new" || payload.newSlug === "new") return fail(400, "new 是写作页保留路径");
 
-  let mode: unknown = payload.mode === undefined ? "create" : payload.mode;
+  const requested =
+    payload.mode === "draft-create"
+      ? "create"
+      : payload.mode === "draft-update"
+        ? "update"
+        : payload.mode;
+  let mode: unknown = requested === undefined ? "create" : requested;
   let effectivePayload = payload;
   if (forcedUpdateSlug !== undefined) {
-    if (payload.mode !== undefined && payload.mode !== "update")
-      return fail(400, "PATCH 只支持更新文章");
+    if (requested !== undefined && requested !== "update") return fail(400, "PATCH 只支持更新文章");
     if (payload.slug !== undefined && payload.slug !== forcedUpdateSlug) {
       return fail(400, "路径 slug 与请求体 slug 不一致");
     }
@@ -551,6 +471,7 @@ export async function processAiPostPayload(
   }
   if (mode !== "create" && mode !== "update") return fail(400, "mode 只能是 create 或 update");
 
+  if (mode === "create" && payload.draftId !== undefined) return fail(400, "新稿无需 draftId");
   const owner = await getOwner();
   if (owner instanceof NextResponse) return owner;
   return mode === "create"
@@ -685,18 +606,22 @@ export async function handleAiPostDetailRequest(
   const owner = await getOwner();
   if (owner instanceof NextResponse) return owner;
   try {
-    const post = await prisma.post.findUnique({
+    const live = await prisma.post.findUnique({
       where: { slug, userId: owner.id },
       include: { postcontent: true },
     });
-    if (!post) return fail(404, "文章不存在");
+    const draft = await prisma.postDraft.findUnique({ where: live ? { id: live.id } : { slug } });
+    const post = draft ? { ...draft, postcontent: draft } : live;
+    if (!post || post.userId !== owner.id) return fail(404, "文章不存在");
     const content = contentAsMarkdown(post.postcontent);
     return success(
       {
         id: post.id,
         title: post.title,
         slug: post.slug,
-        status: publicationStatus(post.status),
+        ...(draft
+          ? { status: "draft", draftId: draft.id }
+          : { status: publicationStatus(live?.status) }),
         description: post.description,
         tags: postTags(post),
         cover: post.cover,

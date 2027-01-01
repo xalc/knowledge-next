@@ -1,11 +1,11 @@
 # @knowledge-next/blog-publisher
 
-Standalone Node.js CLI and stdio MCP server for the Knowledge Next AI Post API. It reads Markdown and local images, performs a server-side dry-run preflight, and only publishes when the caller explicitly invokes `publish` / `publish_post` without `dryRun`.
+Standalone Node.js CLI and stdio MCP server for the Knowledge Next AI Post API. The existing `publish`, `update`, `publish_post` and `update_post` commands save a draft for human review. Only a reviewer in the dashboard can publish it. A successful save returns a review link, the draft ID and the timestamp for the next edit.
 
 ## Requirements
 
 - Node.js 20 or newer
-- A Knowledge Next site that exposes `/api/ai-posts` and `/api/ai-upload`
+- A Knowledge Next site supporting `draft-v1` with `/api/ai-posts` and `/api/ai-upload`
 - `AI_POST_URL` set to the site root and `AI_POST_TOKEN` set in the process environment
 
 `AI_POST_URL` must use HTTPS, except localhost URLs used for development. Never put the token in Markdown, a Skill, or a checked-in MCP config.
@@ -39,7 +39,18 @@ blog update ./posts/existing-post.md --expected-updated-at "2026-12-30T10:20:30.
 blog update ./posts/existing-post.md --expected-updated-at "2026-12-30T10:20:30.000Z" --allow-lossy
 ```
 
-Updates require the exact `updatedAt` returned by `blog get` or the list/detail API. The timestamp can be in YAML frontmatter or passed as `--expected-updated-at`; the CLI never fetches a newer timestamp to retry a conflict.
+`blog get` and `get_post` return the pending draft when one exists, otherwise the published article. On update, copy the exact `updatedAt` from the detail response into `expectedUpdatedAt`. Keep the returned `draftId` in YAML when editing an existing draft. The timestamp can be in YAML frontmatter or passed as `--expected-updated-at`; the CLI never fetches a newer timestamp to retry a conflict.
+
+```markdown
+---
+mode: update
+slug: existing-post
+draftId: "674bbce4f54d7bd192a1a133"
+expectedUpdatedAt: "2026-12-30T10:20:30.000Z"
+---
+
+Revised Markdown for review.
+```
 
 Legacy JSON/Tiptap posts may return Markdown conversion warnings. Review the warnings and only after the user explicitly accepts the conversion loss, manually rerun the update with `--allow-lossy` (or MCP `allowLossy: true`). The tool never retries automatically and includes returned warnings in its output.
 
@@ -54,6 +65,6 @@ See the repository's `docs/ai-post.md` for MCP host examples, API setup, Markdow
 - Local image references must resolve inside the Markdown file's directory.
 - Supported formats: PNG, JPEG, WebP, and GIF. Each image is at most 4 MB; 20 unique files per post.
 - Images resolving to the same file are uploaded once. Remote image URLs stay as they are.
-- Every operation first runs the API's `dryRun` preflight. Explicit `--dry-run` stops before image uploads and database writes.
+- Each create or update first sends `dryRun: true` and requires the server to confirm `protocol: "draft-v1"`, `dryRun: true` and a slug. A legacy response stops the operation before uploads or writes. Explicit `--dry-run` stops before image uploads and database writes.
 - Likely credentials and private key blocks in the Markdown are rejected before network requests.
-- Uploads are sequential. If a later upload or publish fails, already uploaded blobs are not automatically deleted.
+- Draft images use public storage. Uploads are sequential. If an upload or draft save fails, the client requests cleanup for that batch. If cleanup cannot be confirmed, the error includes the batch ID.

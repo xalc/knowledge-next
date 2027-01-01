@@ -6,7 +6,7 @@ Personal knowledge hub built with Next.js (App Router): blog, docs/notes, and We
 
 ## Features
 
-- Publish Markdown posts via MCP or CLI, read legacy Tiptap posts, and manage metadata or export content at `/dashboard/posts`
+- Submit Markdown drafts via MCP or CLI. Review, edit, restore and publish from `/dashboard/posts`
 - Docs/notes rendered from Markdown/MDX
 - WeRead bookshelf sync and reading stats (yearly heatmap + KPI cards)
 - Dashboard utilities (auth-protected)

@@ -1,7 +1,7 @@
 {
   "name": "@knowledge-next/blog-publisher",
   "version": "1.0.0",
-  "description": "Standalone MCP server and CLI for publishing Markdown blog posts to the Knowledge Next AI Post API",
+  "description": "Standalone MCP server and CLI for submitting Markdown blog drafts to the Knowledge Next AI Post API",
   "type": "module",
   "engines": {
     "node": ">=20"

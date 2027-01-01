@@ -155,7 +155,7 @@ export default function BooksSelector({
         <div className="relative mt-3">
           <div
             ref={scrollerRef}
-            className="scrollbar-none -mx-1 -my-2 flex items-baseline gap-x-5 overflow-x-auto px-1 py-2 sm:gap-x-6"
+            className="scrollbar-none -mx-1 -my-2 flex items-baseline gap-x-5 gap-y-2 overflow-x-auto px-1 py-2 sm:gap-x-6 min-[880px]:flex-wrap min-[880px]:overflow-x-visible"
             role="group"
             aria-label="按分类筛选"
           >

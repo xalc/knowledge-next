@@ -16,7 +16,7 @@ const tools = [
 export default function ContentCard() {
   return (
     <div
-      className="grid gap-y-12 md:grid-cols-[minmax(0,1.9fr)_minmax(270px,1fr)] md:gap-x-10 lg:gap-x-20"
+      className="grid grid-cols-1 gap-y-12 md:grid-cols-[minmax(0,1.9fr)_minmax(270px,1fr)] md:gap-x-10 lg:gap-x-20"
       id="contentCard"
     >
       <section>

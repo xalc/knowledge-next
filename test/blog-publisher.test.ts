@@ -16,6 +16,16 @@ import {
 import { runCli } from "../packages/blog-publisher/src/cli.js";
 
 const tempDirs: string[] = [];
+const checked = (slug: string) => ({ protocol: "draft-v1", dryRun: true, slug });
+const saved = (slug: string) => ({
+  protocol: "draft-v1",
+  id: "draft1",
+  draftId: "draft1",
+  slug,
+  status: "draft",
+  updatedAt: "2026-12-30T10:20:31.000Z",
+  reviewUrl: "/dashboard/posts?draft=draft1",
+});
 
 function createPostDir(markdown: string) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "blog-publisher-test-"));
@@ -97,13 +107,75 @@ describe("blog publisher config and Markdown", () => {
 });
 
 describe("blog publisher writes and API client", () => {
+  it.each([
+    { dryRun: true, slug: "legacy" },
+    { protocol: "draft-v1", dryRun: true },
+    { protocol: "draft-v1", dryRun: false, slug: "legacy" },
+  ])("rejects incomplete preflight %j before uploading or writing", async data => {
+    const file = createPostDir("---\ntitle: Legacy\n---\n![local](./assets/image.png)");
+    const create = vi.fn(async () => data);
+    const uploadImage = vi.fn();
+    await expect(publishFile({ create, uploadImage } as never, file)).rejects.toThrow("draft-v1");
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ dryRun: true, protocol: "draft-v1" }),
+    );
+    expect(uploadImage).not.toHaveBeenCalled();
+  });
+
+  it.each(["POST", "PATCH"])("blocks direct %s writes to legacy servers", async method => {
+    const fetchImpl = vi.fn(async (_url: string, options: RequestInit) => {
+      expect(options.method).toBe(method);
+      expect(JSON.parse(String(options.body))).toMatchObject({
+        protocol: "draft-v1",
+        dryRun: true,
+      });
+      return Response.json({ ok: true, data: { dryRun: true, slug: "legacy" } });
+    });
+    const client = createApiClient(
+      { baseUrl: "https://blog.example", token: "test" },
+      fetchImpl as never,
+    );
+    const body = {
+      expectedUpdatedAt: "2026-12-30T10:20:30.000Z",
+      protocol: "legacy",
+      content: "text",
+    };
+    await expect(
+      method === "POST" ? client.create(body) : client.update("legacy", body),
+    ).rejects.toThrow("draft-v1");
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it("preflights direct updates and rejects invalid save confirmations", async () => {
+    const fetchImpl = vi.fn(async (_url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      expect(body).toMatchObject({ protocol: "draft-v1", draftId: "draft1" });
+      return Response.json({
+        ok: true,
+        data: body.dryRun ? checked("existing") : { ...saved("existing"), status: "published" },
+      });
+    });
+    const client = createApiClient(
+      { baseUrl: "https://blog.example", token: "test" },
+      fetchImpl as never,
+    );
+    await expect(
+      client.update("existing", {
+        draftId: "draft1",
+        expectedUpdatedAt: "2026-12-30T10:20:30.000Z",
+      }),
+    ).rejects.toThrow("草稿确认");
+    expect(
+      fetchImpl.mock.calls.map(([, options]) => JSON.parse(String(options.body)).dryRun),
+    ).toEqual([true, false]);
+  });
+
   it("preflights a dry-run without uploading local images", async () => {
     const file = createPostDir(
       `---\ntitle: New post\nslug: new-post\ndescription: Example\ntags: [notes]\n---\n\n![local](./assets/image.png)\n`,
     );
     const create = vi.fn(async (payload: Record<string, unknown>) => ({
-      dryRun: true,
-      slug: payload.slug,
+      ...checked(String(payload.slug)),
     }));
     const uploadImage = vi.fn();
     const client = { create, update: vi.fn(), uploadImage };
@@ -119,11 +191,11 @@ describe("blog publisher writes and API client", () => {
 
   it("uses the supplied update timestamp and uploads duplicate image paths once", async () => {
     const file = createPostDir(
-      `---\ntitle: Revised\nslug: existing\ndescription: New summary\ntags: [notes]\n---\n\n![one](./assets/image.png)\n\n![two](assets/../assets/image.png)\n`,
+      `---\ntitle: Revised\ndraftId: draft1\nslug: existing\ndescription: New summary\ntags: [notes]\n---\n\n![one](./assets/image.png)\n\n![two](assets/../assets/image.png)\n`,
     );
     const update = vi.fn(async (...args: unknown[]) => {
       const payload = args[1] as Record<string, unknown>;
-      return payload.dryRun === true ? { dryRun: true, slug: "existing" } : { slug: "existing" };
+      return payload.dryRun === true ? checked("existing") : saved("existing");
     });
     const uploadImage = vi.fn(async () => "https://blob.example/image.png");
     const client = { create: vi.fn(), update, uploadImage };
@@ -139,7 +211,12 @@ describe("blog publisher writes and API client", () => {
       dryRun: true,
       expectedUpdatedAt: "2026-12-30T10:20:30.000Z",
     });
-    expect(updateCalls[1][1].expectedUpdatedAt).toBe("2026-12-30T10:20:30.000Z");
+    for (const [, payload] of updateCalls)
+      expect(payload).toMatchObject({
+        protocol: "draft-v1",
+        draftId: "draft1",
+        expectedUpdatedAt: "2026-12-30T10:20:30.000Z",
+      });
     expect(uploadImage).toHaveBeenCalledOnce();
   });
 
@@ -158,7 +235,7 @@ describe("blog publisher writes and API client", () => {
     );
     const update = vi.fn(async (...args: unknown[]) => {
       const payload = args[1] as Record<string, unknown>;
-      if (payload.dryRun === true) return { dryRun: true, slug: "existing" };
+      if (payload.dryRun === true) return checked("existing");
       throw new Error("HTTP 409: expectedUpdatedAt conflict");
     });
     const uploadImage = vi.fn(async () => "https://blob.example/image.png");
@@ -201,11 +278,10 @@ describe("blog publisher writes and API client", () => {
       const payload = args[1] as Record<string, unknown>;
       return payload.dryRun === true
         ? {
-            dryRun: true,
-            slug: "existing",
+            ...checked("existing"),
             warnings: ["旧正文中的表格单元格格式无法完整还原"],
           }
-        : { slug: "existing" };
+        : saved("existing");
     });
     const result = await publishFile({ update } as never, file, { allowLossy: true });
     expect(update).toHaveBeenCalledTimes(2);
@@ -221,7 +297,7 @@ describe("blog publisher writes and API client", () => {
     const file = createPostDir(`---\nslug: existing\n---\n\nreplacement body\n`);
     const update = vi.fn(async (...args: unknown[]) => {
       const payload = args[1] as Record<string, unknown>;
-      return payload.dryRun === true ? { dryRun: true, slug: "existing" } : { slug: "existing" };
+      return payload.dryRun === true ? checked("existing") : saved("existing");
     });
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const code = await runCli(
@@ -235,6 +311,13 @@ describe("blog publisher writes and API client", () => {
     expect(update).toHaveBeenCalledTimes(2);
     const updateCalls = update.mock.calls as unknown as [string, Record<string, unknown>][];
     expect(updateCalls.every(([, payload]) => payload.allowLossy === true)).toBe(true);
+    const output = write.mock.calls.map(([chunk]) => chunk).join("");
+    expect(output).toContain(
+      "已保存草稿，待审核：https://blog.example/dashboard/posts?draft=draft1",
+    );
+    expect(output).toContain("draftId: draft1");
+    expect(output).toContain("expectedUpdatedAt: 2026-12-30T10:20:31.000Z");
+    expect(output).not.toMatch(/已发布|已更新|\/blogs\//);
     write.mockRestore();
   });
 
@@ -244,7 +327,7 @@ describe("blog publisher writes and API client", () => {
     );
     const update = vi.fn(async (...args: unknown[]) => {
       expect((args[1] as Record<string, unknown>).content).toBeUndefined();
-      return { dryRun: true, slug: "existing" };
+      return checked("existing");
     });
     await publishFile({ update } as never, file, { update: true, dryRun: true });
     expect(update).toHaveBeenCalledOnce();
@@ -306,7 +389,7 @@ describe("blog publisher writes and API client", () => {
     expect(formatPublisherError(caught)).toContain("旧正文中的表格单元格格式无法完整还原");
   });
 
-  it("publishes through a local HTTP API simulation after preflight and image upload", async () => {
+  it("saves a draft through a local HTTP API simulation after preflight and image upload", async () => {
     const file = createPostDir(
       `---\ntitle: Simulated post\nslug: simulated-post\ndescription: Local check\ntags: [notes]\n---\n\n![local](./assets/image.png)\n`,
     );
@@ -330,13 +413,8 @@ describe("blog publisher writes and API client", () => {
       }
       if (request.url === "/api/ai-posts" && request.method === "POST") {
         if (item.body?.dryRun)
-          response.end(
-            JSON.stringify({ ok: true, data: { dryRun: true, slug: "simulated-post" } }),
-          );
-        else
-          response.end(
-            JSON.stringify({ ok: true, data: { created: true, slug: "simulated-post" } }),
-          );
+          response.end(JSON.stringify({ ok: true, data: checked("simulated-post") }));
+        else response.end(JSON.stringify({ ok: true, data: saved("simulated-post") }));
         return;
       }
       response.statusCode = 404;
@@ -365,7 +443,12 @@ describe("blog publisher writes and API client", () => {
       expect(requests.every(request => request.authorization === "Bearer local-test-token")).toBe(
         true,
       );
-      expect(requests[0].body?.dryRun).toBe(true);
+      expect(requests[0].body).toMatchObject({ dryRun: true, protocol: "draft-v1" });
+      expect(requests[2].body).toMatchObject({
+        dryRun: false,
+        protocol: "draft-v1",
+        mode: "draft-create",
+      });
       expect(requests[2].body?.content).toContain("https://blob.local/image.png");
     } finally {
       await new Promise<void>((resolve, reject) =>

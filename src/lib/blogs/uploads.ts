@@ -50,7 +50,35 @@ export async function finishUpload(id: string, expectedUrl: string, actualUrl?: 
   return false;
 }
 
-// Commit ownership together with the article. A lost HTTP response cannot undo it.
+export class PendingImageError extends Error {
+  constructor() {
+    super("配图尚未提交，请随草稿提交对应的 uploadBatch。");
+  }
+}
+
+// After committing the supplied batch, no referenced upload may still be
+// eligible for the 24-hour sweep. This also covers pasted links in the editor.
+export async function checkPendingImages(
+  tx: Prisma.TransactionClient,
+  markdown: string | null,
+  cover: string | null,
+) {
+  const urls = (markdown ?? "")
+    .concat("\n", cover ?? "")
+    .match(
+      /https:\/\/[a-z0-9.-]+\/tt_images\/ai\/[a-f0-9-]{36}\/[a-f0-9]{64}\.(?:png|webp|gif|jpg)/gi,
+    );
+  if (
+    urls &&
+    (await tx.blogUpload.findFirst({
+      where: { urls: { hasSome: [...new Set(urls)] } },
+      select: { id: true },
+    }))
+  )
+    throw new PendingImageError();
+}
+
+// Commit ownership together with the draft. A lost HTTP response cannot undo it.
 export async function commitUploads(tx: Prisma.TransactionClient, id: unknown) {
   if (!validBatch(id)) return;
   const result = await tx.blogUpload.deleteMany({ where: { id, cleaning: false, ...idle } });

@@ -1,11 +1,12 @@
-import type { ManagedPostDetail } from "@/app/dashboard/actions";
+import type { ManagedPostDetail, DraftDetail } from "@/app/dashboard/actions";
 
 function quoteYaml(value: string): string {
   return JSON.stringify(value);
 }
 
-export function buildMarkdownExport(post: ManagedPostDetail): string {
+export function buildMarkdownExport(post: ManagedPostDetail | DraftDetail): string {
   const metadata = [
+    ...(post.status === "draft" ? ["mode: update", `draftId: ${quoteYaml(post.draftId)}`] : []),
     `title: ${quoteYaml(post.title)}`,
     `slug: ${quoteYaml(post.slug)}`,
     `description: ${quoteYaml(post.description)}`,
@@ -21,4 +22,13 @@ export function buildMarkdownExport(post: ManagedPostDetail): string {
       : []),
   ];
   return `---\n${metadata.join("\n")}\n---\n${post.markdown}`;
+}
+
+export function saveTextFile(filename: string, value: string) {
+  const url = URL.createObjectURL(new Blob([value], { type: "text/markdown;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }

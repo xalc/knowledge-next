@@ -55,11 +55,11 @@ function request(body: Record<string, unknown>, method = "POST") {
   return new Request("http://localhost/api/ai-posts", {
     method,
     headers: { "content-type": "application/json", authorization: `Bearer ${apiToken}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ protocol: "draft-v1", ...body }),
   });
 }
 
-async function create(slug: string, extra: Record<string, unknown> = {}) {
+async function createDraft(slug: string, extra: Record<string, unknown> = {}) {
   const result = await api.handleAiPostRequest(
     request({
       slug,
@@ -70,8 +70,35 @@ async function create(slug: string, extra: Record<string, unknown> = {}) {
       ...extra,
     }),
   );
+  return draftResponse(result);
+}
+
+async function draftResponse(result: Response) {
   expect(result.status).toBe(200);
-  return (await result.json()).data as { id: string; slug: string; updatedAt: string };
+  const { data } = await result.json();
+  expect(data).toMatchObject({
+    protocol: "draft-v1",
+    status: "draft",
+    id: expect.any(String),
+    draftId: data.id,
+    slug: expect.any(String),
+    updatedAt: expect.any(String),
+    reviewUrl: expect.stringContaining(data.id),
+  });
+  return data as { id: string; slug: string; updatedAt: string };
+}
+
+async function publish({ id, updatedAt }: { id: string; updatedAt: string }) {
+  expect(await actions.publishDraft({ id, expectedUpdatedAt: updatedAt })).toMatchObject({
+    ok: true,
+  });
+  expect(await prisma.postDraft.findUnique({ where: { id } })).toBeNull();
+  const post = await prisma.post.findUniqueOrThrow({ where: { id } });
+  return { id, slug: post.slug, updatedAt: post.updatedAt.toISOString() };
+}
+
+async function create(slug: string, extra: Record<string, unknown> = {}) {
+  return publish(await createDraft(slug, extra));
 }
 
 function ownBlob(url: string) {
@@ -125,6 +152,8 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
     }
     expect(await prisma.post.count()).toBe(0);
+    expect(await prisma.postDraft.count()).toBe(0);
+    expect(await prisma.postDraftRevision.count()).toBe(0);
     expect(await prisma.blogUpload.count()).toBe(0);
     const user = await prisma.user.create({
       data: { email, name: "Integration author", password: "synthetic-only" },
@@ -200,6 +229,93 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
     expect(await publicBlogs.getPost("legacy-missing")).toMatchObject({ slug: "legacy-missing" });
   });
 
+  it("rejects legacy API writes and validates dry runs without saving", async () => {
+    const payload = {
+      slug: "protocol-test",
+      title: "New article",
+      description: "Synthetic",
+      tags: ["integration"],
+      content: "Body",
+      protocol: undefined,
+    };
+    for (const dryRun of [false, true]) {
+      const result = await api.handleAiPostRequest(request({ ...payload, dryRun }));
+      expect(result.status).toBeGreaterThanOrEqual(400);
+    }
+    expect(
+      (await api.handleAiPostRequest(request({ ...payload, protocol: "draft-v1", dryRun: true })))
+        .status,
+    ).toBe(200);
+    expect(await prisma.postDraft.count({ where: { slug: payload.slug } })).toBe(0);
+    expect(await prisma.post.count({ where: { slug: payload.slug } })).toBe(0);
+    for (const flag of [{ publish: true }, { status: "published" }, { approve: true }]) {
+      expect(
+        (await api.handleAiPostRequest(request({ ...payload, ...flag, protocol: "draft-v1" })))
+          .status,
+      ).toBe(400);
+    }
+    const live = await create(payload.slug);
+    const update = { ...payload, mode: "update", expectedUpdatedAt: live.updatedAt };
+    expect((await api.handleAiPostRequest(request(update))).status).toBeGreaterThanOrEqual(400);
+    expect(
+      (await api.handleAiPostPatchRequest(request(update, "PATCH"), live.slug)).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect(await prisma.postDraft.findUnique({ where: { id: live.id } })).toBeNull();
+    expect(await publicBlogs.getPost(live.slug)).toMatchObject({ title: "Integration fixture" });
+  });
+
+  it("keeps new drafts private, blocks stale approval and restores a draft version for review", async () => {
+    const first = await createDraft("private-draft", {
+      tags: ["draft-only"],
+      title: "First version",
+    });
+    expect(await prisma.post.findUnique({ where: { id: first.id } })).toBeNull();
+    expect(await publicBlogs.getPost(first.slug)).toBeNull();
+    expect((await publicBlogs.getPosts()).map(post => post.slug)).not.toContain(first.slug);
+    expect((await publicBlogs.getRecentPosts()).map(post => post.slug)).not.toContain(first.slug);
+    expect((await publicBlogs.getAllTags()).map(tag => tag.tag)).not.toContain("draft-only");
+    const second = await draftResponse(
+      await api.handleAiPostPatchRequest(
+        request(
+          {
+            expectedUpdatedAt: first.updatedAt,
+            title: "Second version",
+            content: "Second body",
+          },
+          "PATCH",
+        ),
+        first.slug,
+      ),
+    );
+    expect(second.id).toBe(first.id);
+    expect(
+      await actions.publishDraft({ id: first.id, expectedUpdatedAt: first.updatedAt }),
+    ).toMatchObject({ ok: false, conflict: true });
+    expect(await publicBlogs.getPost(first.slug)).toBeNull();
+    const { draft } = await actions.getDraft(first.id);
+    expect(draft).toMatchObject({
+      active: true,
+      markdown: "Second body",
+      updatedAt: second.updatedAt,
+    });
+    const previous = draft!.history.find(entry => entry.title === "First version");
+    expect(previous).toBeDefined();
+    const restore = await actions.restoreDraftRevision({
+      id: first.id,
+      expectedUpdatedAt: second.updatedAt,
+      revisionId: previous!.id,
+    });
+    expect(restore.ok).toBe(true);
+    expect(await publicBlogs.getPost(first.slug)).toBeNull();
+    const restored = (await actions.getDraft(first.id)).draft!;
+    expect(restored.markdown).toBe("Initial **Markdown**");
+    await publish({ id: first.id, updatedAt: restored.updatedAt });
+    expect(await publicBlogs.getPost(first.slug)).toMatchObject({ title: "First version" });
+    expect(await prisma.postDraftRevision.count({ where: { draftId: first.id } })).toBeGreaterThan(
+      0,
+    );
+  });
+
   it("atomically snapshots, renames, hides aliases and restores raw legacy content", async () => {
     const previous = await prisma.post.findUniqueOrThrow({
       where: { slug: "legacy-missing" },
@@ -217,7 +333,11 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       ),
       previous.slug,
     );
-    expect(response.status).toBe(200);
+    const draft = await draftResponse(response);
+    expect(await publicBlogs.getPost(previous.slug)).toMatchObject({ title: previous.title });
+    expect(await publicBlogs.getPost("legacy-renamed")).toBeNull();
+    expect(await prisma.postSlug.findUnique({ where: { slug: "legacy-renamed" } })).toBeNull();
+    await publish(draft);
     const updated = await prisma.post.findUniqueOrThrow({
       where: { slug: "legacy-renamed" },
       include: { postcontent: true },
@@ -239,31 +359,32 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
     expect(await publicBlogs.getPost(updated.slug)).toBeNull();
     expect((await publicBlogs.getPosts()).some(post => post.slug === updated.slug)).toBe(false);
 
+    const shown = await actions.setManagedPostStatus({
+      slug: updated.slug,
+      expectedUpdatedAt: hidden.updatedAt!,
+      status: "published",
+    });
+    expect(shown.ok).toBe(true);
     const restored = await actions.restoreManagedPostRevision({
       slug: updated.slug,
       revisionId: snapshot.id,
-      expectedUpdatedAt: hidden.updatedAt!,
+      expectedUpdatedAt: shown.updatedAt!,
+      expectedDraftUpdatedAt: null,
     });
     expect(restored.ok).toBe(true);
+    expect(await publicBlogs.getPost(updated.slug)).toMatchObject({ title: updated.title });
+    expect(await prisma.postRevision.count({ where: { postId: previous.id } })).toBe(1);
+    await publish({ id: previous.id, updatedAt: restored.updatedAt! });
     const recovered = await prisma.post.findUniqueOrThrow({
       where: { id: previous.id },
       include: { postcontent: true },
     });
     expect(recovered.title).toBe(previous.title);
-    expect(recovered.status).toBe("unpublished");
+    expect(recovered.status).toBe("published");
     expect(recovered.slug).toBe("legacy-renamed");
     expect(recovered.postcontent.content).toEqual(previous.postcontent.content);
     expect(recovered.postcontent.markdown).toBeNull();
     expect(await prisma.postRevision.count({ where: { postId: previous.id } })).toBe(2);
-    expect(
-      (
-        await actions.setManagedPostStatus({
-          slug: recovered.slug,
-          expectedUpdatedAt: restored.updatedAt!,
-          status: "published",
-        })
-      ).ok,
-    ).toBe(true);
     expect(await publicBlogs.getPost(recovered.slug)).toMatchObject({ slug: recovered.slug });
   });
 
@@ -276,6 +397,7 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
     const result = await api.processAiPostPayload(
       {
         expectedUpdatedAt: created.updatedAt,
+        protocol: "draft-v1",
         title: "Should roll back",
         content: "Should roll back",
         newSlug: "never-committed",
@@ -289,6 +411,7 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       include: { postcontent: true },
     });
     expect(after).toEqual(prior);
+    expect(await prisma.postDraft.findUnique({ where: { id: created.id } })).toBeNull();
     expect(await prisma.postRevision.count({ where: { postId: created.id } })).toBe(0);
     expect(await prisma.postSlug.findUnique({ where: { slug: "never-committed" } })).toBeNull();
   });
@@ -311,6 +434,14 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       ),
     );
     expect(results.map(response => response.status).sort()).toEqual([200, 409]);
+    expect(await prisma.postRevision.count({ where: { postId: created.id } })).toBe(0);
+    const draft = await draftResponse(results.find(result => result.ok)!);
+    const submit = { id: draft.id, expectedUpdatedAt: draft.updatedAt };
+    const published = await Promise.all([
+      actions.publishDraft(submit),
+      actions.publishDraft(submit),
+    ]);
+    expect(published.filter(result => result.ok)).toHaveLength(1);
     expect(await prisma.postRevision.count({ where: { postId: created.id } })).toBe(1);
     const post = await prisma.post.findUniqueOrThrow({
       where: { id: created.id },
@@ -332,6 +463,11 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       api.handleAiPostRequest(request(payload)),
     ]);
     expect(results.map(response => response.status).sort()).toEqual([200, 409]);
+    const draft = await draftResponse(results.find(result => result.ok)!);
+    expect(await prisma.postDraft.count({ where: { slug: payload.slug } })).toBe(1);
+    expect(await prisma.post.count({ where: { slug: payload.slug } })).toBe(0);
+    expect(await prisma.postSlug.count({ where: { slug: payload.slug } })).toBe(0);
+    await publish(draft);
     expect(await prisma.post.count({ where: { slug: payload.slug } })).toBe(1);
     expect(await prisma.postSlug.count({ where: { slug: payload.slug } })).toBe(1);
   });
@@ -356,9 +492,154 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
     } finally {
       auth.userId = owner;
     }
-    expect((await actions.updateManagedPost(input)).ok).toBe(true);
+    const saved = await actions.updateManagedPost(input);
+    expect(saved.ok).toBe(true);
+    expect(await publicBlogs.getPost(created.slug)).toMatchObject({ title: "Integration fixture" });
+    expect(await prisma.postRevision.count({ where: { postId: created.id } })).toBe(0);
+    const review = { id: created.id, expectedUpdatedAt: saved.updatedAt! };
+    auth.userId = other.id;
+    try {
+      expect((await actions.getDraft(created.id)).ok).toBe(false);
+      expect((await actions.publishDraft(review)).ok).toBe(false);
+      expect((await actions.discardDraft(review)).ok).toBe(false);
+    } finally {
+      auth.userId = owner;
+    }
+    expect((await actions.updateManagedPost(input)).conflict).toBe(true);
+    await publish({ id: created.id, updatedAt: saved.updatedAt! });
+    expect(await publicBlogs.getPost(created.slug)).toMatchObject({
+      title: input.title,
+      cover: input.cover,
+    });
     expect(await prisma.postRevision.count({ where: { postId: created.id } })).toBe(1);
     expect((await actions.updateManagedPost(input)).conflict).toBe(true);
+  });
+
+  it("edits via the proposed slug and discards without changing public content or aliases", async () => {
+    const live = await create("discard-live");
+    const proposed = "discard-proposed";
+    const edit = await draftResponse(
+      await api.handleAiPostPatchRequest(
+        request(
+          {
+            expectedUpdatedAt: live.updatedAt,
+            newSlug: proposed,
+            title: "Unapproved",
+          },
+          "PATCH",
+        ),
+        live.slug,
+      ),
+    );
+    const latest = await draftResponse(
+      await api.handleAiPostPatchRequest(
+        request(
+          {
+            expectedUpdatedAt: edit.updatedAt,
+            content: "Unapproved body",
+          },
+          "PATCH",
+        ),
+        proposed,
+      ),
+    );
+    expect(latest.id).toBe(live.id);
+    expect(
+      (await actions.discardDraft({ id: live.id, expectedUpdatedAt: edit.updatedAt })).ok,
+    ).toBe(false);
+    expect(
+      (await actions.discardDraft({ id: live.id, expectedUpdatedAt: latest.updatedAt })).ok,
+    ).toBe(true);
+    expect(
+      (await actions.publishDraft({ id: live.id, expectedUpdatedAt: latest.updatedAt })).ok,
+    ).toBe(false);
+    expect(await publicBlogs.getPost(live.slug)).toMatchObject({
+      title: "Integration fixture",
+      postcontent: { markdown: "Initial **Markdown**" },
+    });
+    expect(await publicBlogs.getPost(proposed)).toBeNull();
+    expect(await prisma.postRevision.count({ where: { postId: live.id } })).toBe(0);
+  });
+
+  it("protects current edits when a published revision is restored and blocks stale restores", async () => {
+    const live = await create("editor-review");
+    const { id, slug } = live;
+    const input = {
+      id,
+      slug,
+      title: "Published v2",
+      markdown: "Changed by author",
+      description: "Author edit",
+      cover: "",
+      tags: ["author"],
+      expectedUpdatedAt: live.updatedAt,
+    };
+    const edit = await actions.saveDraft(input);
+    expect(edit.ok).toBe(true);
+    expect(await publicBlogs.getPost(slug)).toMatchObject({ title: "Integration fixture" });
+    const second = await publish({ id, updatedAt: edit.updatedAt! });
+    const revision = await prisma.postRevision.findFirstOrThrow({ where: { postId: id } });
+    const pending = await actions.saveDraft({
+      ...input,
+      expectedUpdatedAt: second.updatedAt,
+      title: "Keep this edit",
+    });
+    const restore = { slug, expectedUpdatedAt: second.updatedAt, revisionId: revision.id };
+    expect(await actions.restoreManagedPostRevision(restore)).toMatchObject({
+      ok: false,
+      conflict: true,
+    });
+    expect(
+      await actions.restoreManagedPostRevision({
+        ...restore,
+        expectedDraftUpdatedAt: pending.updatedAt,
+      }),
+    ).toMatchObject({ ok: true, draftId: id });
+    const { draft } = await actions.getDraft(id);
+    expect(draft?.title).toEqual("Integration fixture");
+    const old = draft!.history.find(row => row.title === "Keep this edit")!;
+    expect((await actions.getDraftRevision(id, old.id)).draft?.markdown).toEqual(input.markdown);
+    expect(await publicBlogs.getPost(slug)).toMatchObject({ title: input.title });
+    expect(
+      (await actions.publishDraft({ id, expectedUpdatedAt: pending.updatedAt! })).conflict,
+    ).toBe(true);
+  });
+
+  it("invalidates approval on visibility or baseline changes and rolls back the draft claim", async () => {
+    const live = await create("visibility-review");
+    const { id, slug } = live;
+    const draft = await draftResponse(
+      await api.handleAiPostPatchRequest(
+        request({ title: "Proposed", expectedUpdatedAt: live.updatedAt }, "PATCH"),
+        slug,
+      ),
+    );
+    const hidden = await actions.setManagedPostStatus({
+      slug,
+      status: "unpublished",
+      expectedUpdatedAt: live.updatedAt,
+    });
+    expect(hidden.ok).toBe(true);
+    expect((await actions.publishDraft({ id, expectedUpdatedAt: draft.updatedAt })).conflict).toBe(
+      true,
+    );
+    const current = (await actions.getDraft(id)).draft!;
+    expect(current.liveStatus).toBe("unpublished");
+    expect(current.outdated).toBe(false);
+    await prisma.post.update({
+      where: { id },
+      data: { updatedAt: new Date(Date.parse(hidden.updatedAt!) + 100) },
+    });
+    expect(
+      (await actions.publishDraft({ id, expectedUpdatedAt: current.updatedAt })).conflict,
+    ).toBe(true);
+    expect((await actions.getDraft(id)).draft).toMatchObject({
+      active: true,
+      outdated: true,
+      title: "Proposed",
+    });
+    expect(await publicBlogs.getPost(slug)).toBeNull();
+    expect(await prisma.postRevision.count({ where: { postId: id } })).toBe(0);
   });
 
   describe.skipIf(!blobEnabled)("actual Blob operations (only test-created paths)", () => {
@@ -370,13 +651,27 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
         pending: 0,
         cleaning: false,
       });
-      const article = await create("blob-committed", {
+      const missingBatch = await api.handleAiPostRequest(
+        request({
+          title: "Unclaimed",
+          description: "Synthetic",
+          tags: ["fixture"],
+          slug: "blob-committed",
+          content: `![fixture](${url})`,
+        }),
+      );
+      expect(missingBatch.status).toBe(409);
+      expect(await prisma.postDraft.findUnique({ where: { slug: "blob-committed" } })).toBeNull();
+      const article = await createDraft("blob-committed", {
         content: `![fixture](${url})`,
         cover: url,
         uploadBatch: batch,
       });
       expect(await prisma.blogUpload.findUnique({ where: { id: batch } })).toBeNull();
       expect((await cancel(batch)).status).toBe(200);
+      expect(await head(url)).toMatchObject({ url });
+      expect(await prisma.post.findUnique({ where: { id: article.id } })).toBeNull();
+      await publish(article);
       expect(await head(url)).toMatchObject({ url });
       expect(await prisma.post.findUnique({ where: { id: article.id } })).toMatchObject({
         cover: url,
@@ -408,9 +703,10 @@ describe.skipIf(!enabled)("real MongoDB blog integration (isolated local replica
       const batch = newBatch();
       const url = await upload(batch);
       expect(await head(url)).toMatchObject({ url });
+      await create("blob-duplicate");
       const result = await api.handleAiPostRequest(
         request({
-          slug: "rollback-test",
+          slug: "blob-duplicate",
           title: "Duplicate",
           description: "Synthetic",
           tags: ["integration"],

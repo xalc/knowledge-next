@@ -14,7 +14,10 @@ const mockPrisma = vi.hoisted(() => ({
   user: {
     findUnique: vi.fn(),
   },
+  postDraft: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  postDraftRevision: { create: vi.fn() },
   post: {
+    findFirst: vi.fn(),
     findUnique: vi.fn(),
     findMany: vi.fn(),
     count: vi.fn(),
@@ -51,6 +54,7 @@ import { DELETE as discardBatch, POST as postAiUpload } from "@/app/api/ai-uploa
 import { legacyToMarkdown } from "@/lib/blogs/legacy-markdown";
 import { resetAiPostRateLimitState } from "@/lib/ai-post-auth";
 
+const DRAFT_ID = "674bbce4f54d7bd192a1a133";
 const BATCH = "d7535a31-c59d-4410-9eb8-66f4c687a984";
 const TOKEN = "test-ai-post-token";
 const OWNER_EMAIL = "owner@example.com";
@@ -74,8 +78,27 @@ function ownedPost(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function pendingDraft(overrides: Record<string, unknown> = {}) {
+  const { userId, slug, description, metadata, createdAt, updatedAt } = ownedPost();
+  return {
+    userId,
+    slug,
+    description,
+    metadata,
+    createdAt,
+    updatedAt,
+    id: DRAFT_ID,
+    baseUpdatedAt: null,
+    title: "Draft title",
+    format: "markdown",
+    markdown: "# Draft",
+    ...overrides,
+  };
+}
+
 function validCreatePayload(overrides: Record<string, unknown> = {}) {
   return {
+    protocol: "draft-v1",
     title: "Hello World",
     slug: "hello-world",
     description: "A short description",
@@ -142,24 +165,31 @@ describe("POST /api/ai-posts", () => {
     mockPrisma.post.findUnique.mockResolvedValue(null);
     mockPrisma.post.findMany.mockResolvedValue([]);
     mockPrisma.post.count.mockResolvedValue(0);
-    mockPrisma.postContent.create.mockResolvedValue({ id: "content-1" });
-    mockPrisma.postContent.update.mockResolvedValue({ id: "content-1" });
-    mockPrisma.post.create.mockResolvedValue({
-      id: "post-1",
-      slug: "hello-world",
-      updatedAt: new Date(EXPECTED_UPDATED_AT),
-    });
-    mockPrisma.post.update.mockResolvedValue({ id: "post-1" });
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.post.findFirst.mockResolvedValue(ownedPost());
+    mockPrisma.postDraft.findUnique.mockResolvedValue(null);
+    mockPrisma.postDraft.create.mockImplementation(async ({ data }) => ({
+      ...data,
+      id: data.id ?? DRAFT_ID,
+    }));
+    mockPrisma.postDraft.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.blogUpload.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
     delete process.env.AI_POST_TOKEN;
     delete process.env.AI_POST_USER_EMAIL;
+    expect(mockPrisma.post.create).not.toHaveBeenCalled();
+    expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.post.update).not.toHaveBeenCalled();
+    expect(mockPrisma.postContent.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
+    expect(mockPrisma.postRevision.create).not.toHaveBeenCalled();
+    expect(mockPrisma.postSlug.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.postSlug.create).not.toHaveBeenCalled();
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
-  it("publishes through the stdio MCP with local images and a real HTTP round trip", async () => {
+  it("submits and edits a draft through the stdio MCP with local images and a real HTTP round trip", async () => {
     const dir = mkdtempSync(join(tmpdir(), "blog-mcp-"));
     const file = join(dir, "post.md");
     const url = "https://wdi971y1e0f2loaa.public.blob.vercel-storage.com/tt_images/ai/demo.png";
@@ -168,12 +198,16 @@ describe("POST /api/ai-posts", () => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       const request = new Request("http://localhost" + req.url, {
-        method: "POST",
+        method: req.method,
         headers: req.headers as Record<string, string>,
         body: Buffer.concat(chunks),
       });
       const result =
-        req.url === "/api/ai-upload" ? await postAiUpload(request) : await postAiPost(request);
+        req.url === "/api/ai-upload"
+          ? await postAiUpload(request)
+          : req.method === "PATCH" && req.url === "/api/ai-posts/hello-world"
+            ? await patchAiPost(request, { params: Promise.resolve({ slug: "hello-world" }) })
+            : await postAiPost(request);
       res.writeHead(result.status, { "Content-Type": "application/json" });
       res.end(await result.text());
     });
@@ -217,24 +251,30 @@ describe("POST /api/ai-posts", () => {
         content: [{ text: expect.stringContaining("检查通过") }],
       });
       expect(mockPut).not.toHaveBeenCalled();
-      expect(mockPrisma.post.create).not.toHaveBeenCalled();
+      expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
+      const review = `已保存草稿，待审核：http://127.0.0.1:${port}/dashboard/posts?draft=${DRAFT_ID}`;
       expect(await send(false)).toMatchObject({
-        content: [{ text: "已发布：http://127.0.0.1:" + port + "/blogs/hello-world" }],
+        content: [{ text: expect.stringContaining(review) }],
       });
       expect(mockPut).toHaveBeenCalledTimes(1);
-      expect(mockPrisma.post.create.mock.calls[0][0].data.cover).toBe(url);
-      const stored = mockPrisma.postContent.create.mock.calls[0][0].data;
-      expect(stored).toMatchObject({ format: "markdown" });
+      const stored = mockPrisma.postDraft.create.mock.calls[0][0].data;
+      expect(stored).toMatchObject({ cover: url, format: "markdown" });
       expect(stored.markdown).toContain(`![示例](${url} "标题")`);
+      mockPrisma.postDraft.findUnique.mockResolvedValue({ ...stored, id: DRAFT_ID });
       writeFileSync(
         file,
-        `---\nmode: update\nslug: hello-world\nexpectedUpdatedAt: "${EXPECTED_UPDATED_AT}"\ndescription: 新摘要\n---\n`,
+        `---\nmode: update\nslug: hello-world\ndraftId: "${DRAFT_ID}"\nexpectedUpdatedAt: "${stored.updatedAt.toISOString()}"\ndescription: 新摘要\n---\n`,
       );
-      mockPrisma.post.findUnique.mockResolvedValue(ownedPost());
       expect(await send(false)).toMatchObject({
-        content: [{ text: expect.stringContaining("已更新") }],
+        content: [{ text: expect.stringContaining(review) }],
       });
-      expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
+      expect(mockPrisma.postDraft.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: DRAFT_ID, updatedAt: stored.updatedAt }),
+          data: expect.objectContaining({ description: "新摘要" }),
+        }),
+      );
+      expect(mockPrisma.postDraftRevision.create).toHaveBeenCalledOnce();
       expect(mockPut).toHaveBeenCalledTimes(1);
     } finally {
       await client.close();
@@ -291,56 +331,64 @@ describe("POST /api/ai-posts", () => {
     expect(mockPrisma.post.create).not.toHaveBeenCalled();
   });
 
-  it("creates a post, stores Markdown directly, normalizes tags and revalidates", async () => {
+  it.each([undefined, "legacy"])(
+    "rejects missing or unsupported protocol %s on creates and updates",
+    async protocol => {
+      for (const dryRun of [true, false]) {
+        const request = () =>
+          makeAiPostRequest(
+            validCreatePayload({ protocol, dryRun, expectedUpdatedAt: EXPECTED_UPDATED_AT }),
+          );
+        for (const result of [
+          await postAiPost(request()),
+          await patchAiPost(request(), { params: Promise.resolve({ slug: "hello-world" }) }),
+        ]) {
+          expect(result.status).toBe(426);
+          expect((await result.json()).message).toContain("draft-v1");
+        }
+      }
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("creates only a draft, stores Markdown directly and normalizes tags", async () => {
     const res = await postAiPost(makeAiPostRequest(validCreatePayload()));
     const body = await res.json();
-
     expect(res.status).toBe(200);
     expect(body).toMatchObject({
       ok: true,
       code: 200,
-      message: "发布成功",
       data: {
-        id: "post-1",
+        protocol: "draft-v1",
+        id: DRAFT_ID,
+        draftId: DRAFT_ID,
+        status: "draft",
         slug: "hello-world",
-        url: "/blogs/hello-world",
-        created: true,
+        reviewUrl: `/dashboard/posts?draft=${DRAFT_ID}`,
+        updatedAt: expect.any(String),
       },
     });
-    expect(Array.isArray(body.data.updatedFields)).toBe(true);
+    expect(body.data).not.toHaveProperty("url");
     expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
       where: { email: OWNER_EMAIL },
       select: { id: true, name: true },
     });
-    expect(mockPrisma.post.findUnique).toHaveBeenCalledWith({
-      where: { slug: "hello-world" },
-      select: { id: true },
-    });
-    expect(mockPrisma.postContent.create).toHaveBeenCalledWith({
-      data: {
-        format: "markdown",
-        markdown: validCreatePayload().content,
-      },
-    });
-    expect(mockPrisma.post.create).toHaveBeenCalledWith({
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        userId: "user-1",
-        contentId: "content-1",
+        userId: OWNER.id,
         slug: "hello-world",
         title: "Hello World",
         description: "A short description",
-        cover: "",
-        metadata: {
+        markdown: validCreatePayload().content,
+        format: "markdown",
+        updatedAt: expect.any(Date),
+        metadata: expect.objectContaining({
           date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
           tags: ["AI", "Next.js"],
           author: "Owner",
-        },
-        stats: { views: 0, likes: 0 },
-        createdAt: expect.any(Date),
-        updatedAt: expect.any(Date),
+        }),
       }),
     });
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
   it("stores top-level source, agent and model as provenance", async () => {
@@ -350,7 +398,7 @@ describe("POST /api/ai-posts", () => {
       ),
     );
     expect(res.status).toBe(200);
-    expect(mockPrisma.post.create).toHaveBeenCalledWith(
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           provenance: { source: "research", agent: "writer", model: "model-x" },
@@ -369,7 +417,7 @@ describe("POST /api/ai-posts", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(mockPrisma.post.create).toHaveBeenCalledWith({
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         metadata: expect.objectContaining({
           tags: ["AI", "Writing", "Next.js"],
@@ -406,7 +454,7 @@ describe("POST /api/ai-posts", () => {
   });
 
   it("returns 400 when required fields are missing", async () => {
-    const res = await postAiPost(makeAiPostRequest({ title: "Only title" }));
+    const res = await postAiPost(makeAiPostRequest({ protocol: "draft-v1", title: "Only title" }));
     const body = await res.json();
 
     expect(res.status).toBe(400);
@@ -449,8 +497,8 @@ describe("POST /api/ai-posts", () => {
     const content = "| a | b |\n| --- | ---: |\n| 1 | **two** |";
     const res = await postAiPost(makeAiPostRequest(validCreatePayload({ content })));
     expect(res.status).toBe(200);
-    expect(mockPrisma.postContent.create).toHaveBeenCalledWith({
-      data: { format: "markdown", markdown: content },
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ format: "markdown", markdown: content }),
     });
   });
 
@@ -487,6 +535,89 @@ describe("POST /api/ai-posts", () => {
         where: expect.objectContaining({ userId: OWNER.id }),
       }),
     );
+  });
+
+  it("returns the author's pending draft before its public version", async () => {
+    mockPrisma.post.findUnique.mockResolvedValue(ownedPost({ id: DRAFT_ID }));
+    mockPrisma.postDraft.findUnique.mockResolvedValue(
+      pendingDraft({ baseUpdatedAt: new Date(EXPECTED_UPDATED_AT) }),
+    );
+    const result = await getAiPost(makeAiReadRequest("http://localhost/api/ai-posts/hello-world"), {
+      params: Promise.resolve({ slug: "hello-world" }),
+    });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    const { data } = await result.json();
+    expect(data).toMatchObject({
+      draftId: DRAFT_ID,
+      slug: "hello-world",
+      title: "Draft title",
+      content: "# Draft",
+      updatedAt: EXPECTED_UPDATED_AT,
+    });
+    expect(data).not.toHaveProperty("userId");
+  });
+
+  it("never exposes or overwrites a different author's pending draft", async () => {
+    mockPrisma.postDraft.findUnique.mockResolvedValue(pendingDraft({ userId: "someone-else" }));
+    const context = { params: Promise.resolve({ slug: "hello-world" }) };
+    const detail = await getAiPost(
+      makeAiReadRequest("http://localhost/api/ai-posts/hello-world"),
+      context,
+    );
+    expect(detail.status).toBe(404);
+    expect(await detail.text()).not.toContain("Draft title");
+    const update = await patchAiPost(
+      makeAiPostRequest({
+        protocol: "draft-v1",
+        draftId: DRAFT_ID,
+        expectedUpdatedAt: EXPECTED_UPDATED_AT,
+        title: "Replacement",
+      }),
+      context,
+    );
+    expect(update.status).toBe(403);
+    const create = await postAiPost(makeAiPostRequest(validCreatePayload()));
+    expect(create.status).toBe(409);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects editing a draft after its identity or version has changed", async () => {
+    mockPrisma.postDraft.findUnique.mockResolvedValue(pendingDraft());
+    for (const changes of [
+      { draftId: "674bbce4f54d7bd192a1a134" },
+      { expectedUpdatedAt: "2026-12-30T11:59:59.000Z" },
+    ]) {
+      const response = await patchAiPost(
+        makeAiPostRequest({
+          protocol: "draft-v1",
+          draftId: DRAFT_ID,
+          expectedUpdatedAt: EXPECTED_UPDATED_AT,
+          title: "Stale",
+          ...changes,
+        }),
+        { params: Promise.resolve({ slug: "hello-world" }) },
+      );
+      expect(response.status).toBe(409);
+    }
+    expect(mockPrisma.postDraft.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.postDraftRevision.create).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the published baseline inside the transaction before starting a draft", async () => {
+    mockPrisma.post.findUnique.mockResolvedValue(ownedPost());
+    mockPrisma.post.findFirst.mockResolvedValue(null);
+    const response = await patchAiPost(
+      makeAiPostRequest({
+        protocol: "draft-v1",
+        expectedUpdatedAt: EXPECTED_UPDATED_AT,
+        title: "Stale",
+      }),
+      { params: Promise.resolve({ slug: "hello-world" }) },
+    );
+    expect(response.status).toBe(409);
+    expect(mockPrisma.post.findFirst).toHaveBeenCalledOnce();
+    expect(mockPrisma.postDraft.create).not.toHaveBeenCalled();
   });
 
   it("converts legacy JSON for detail reads and reports losses without exposing sensitive fields", async () => {
@@ -553,6 +684,7 @@ describe("POST /api/ai-posts", () => {
     const request = (allowLossy?: boolean) =>
       postAiPost(
         makeAiPostRequest({
+          protocol: "draft-v1",
           mode: "update",
           slug: "hello-world",
           expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -571,7 +703,7 @@ describe("POST /api/ai-posts", () => {
 
     const accepted = await request(true);
     expect(accepted.status).toBe(200);
-    expect(mockPrisma.postContent.update).toHaveBeenCalled();
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledOnce();
   });
 
   it("rejects stale updates and atomically compares expectedUpdatedAt", async () => {
@@ -580,6 +712,7 @@ describe("POST /api/ai-posts", () => {
     );
     const stale = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -594,18 +727,22 @@ describe("POST /api/ai-posts", () => {
 
   it("rolls back body changes when the transactional compare-and-swap loses a race", async () => {
     mockPrisma.post.findUnique.mockResolvedValue(ownedPost());
-    mockPrisma.post.updateMany.mockResolvedValue({ count: 0 });
+    mockPrisma.postDraft.findUnique.mockResolvedValue(pendingDraft());
+    mockPrisma.postDraft.updateMany.mockResolvedValue({ count: 0 });
     const response = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
+        draftId: DRAFT_ID,
         content: "# New body",
       }),
     );
 
     expect(response.status).toBe(409);
-    expect(mockPrisma.post.updateMany).toHaveBeenCalled();
+    expect(mockPrisma.postDraft.updateMany).toHaveBeenCalledOnce();
+    expect(mockPrisma.postDraftRevision.create).not.toHaveBeenCalled();
     expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
     expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
@@ -615,6 +752,7 @@ describe("POST /api/ai-posts", () => {
     mockPrisma.$transaction.mockRejectedValueOnce({ code: "P2034" });
     const response = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -628,15 +766,22 @@ describe("POST /api/ai-posts", () => {
   it("PATCH updates by route slug and requires expectedUpdatedAt", async () => {
     mockPrisma.post.findUnique.mockResolvedValue(ownedPost());
     const res = await patchAiPost(
-      makeAiPostRequest({ expectedUpdatedAt: EXPECTED_UPDATED_AT, title: "Patched" }),
+      makeAiPostRequest({
+        protocol: "draft-v1",
+        expectedUpdatedAt: EXPECTED_UPDATED_AT,
+        title: "Patched",
+      }),
       { params: Promise.resolve({ slug: "hello-world" }) },
     );
     expect(res.status).toBe(200);
-    expect(mockPrisma.post.updateMany).toHaveBeenCalled();
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledOnce();
 
-    const missing = await patchAiPost(makeAiPostRequest({ title: "No version" }), {
-      params: Promise.resolve({ slug: "hello-world" }),
-    });
+    const missing = await patchAiPost(
+      makeAiPostRequest({ protocol: "draft-v1", title: "No version" }),
+      {
+        params: Promise.resolve({ slug: "hello-world" }),
+      },
+    );
     expect(missing.status).toBe(400);
   });
 
@@ -699,6 +844,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "missing-post",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -717,6 +863,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -737,6 +884,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -750,25 +898,32 @@ describe("POST /api/ai-posts", () => {
       ok: true,
       code: 200,
       data: {
-        id: "post-1",
+        draftId: "post-1",
         slug: "hello-world",
-        url: "/blogs/hello-world",
-        created: false,
-        updatedFields: ["description"],
+        status: "draft",
       },
     });
-    expect(mockPrisma.postContent.update).not.toHaveBeenCalled();
-    expect(mockPrisma.post.updateMany).toHaveBeenCalledWith({
-      where: { id: "post-1", userId: OWNER.id, updatedAt: new Date(EXPECTED_UPDATED_AT) },
+    expect(mockPrisma.post.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "post-1",
+          userId: OWNER.id,
+          updatedAt: new Date(EXPECTED_UPDATED_AT),
+        }),
+      }),
+    );
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        id: "post-1",
+        baseUpdatedAt: new Date(EXPECTED_UPDATED_AT),
         description: "New Description",
+        markdown: "# Old",
         updatedAt: expect.any(Date),
       }),
     });
     expect(new Date(body.data.updatedAt).getTime()).toBeGreaterThan(
       new Date(EXPECTED_UPDATED_AT).getTime(),
     );
-    expect(mockRevalidateTag).toHaveBeenCalledWith("posts", { expire: 0 });
   });
 
   it("updates legacy content while preserving its JSON backup and metadata", async () => {
@@ -795,6 +950,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -804,18 +960,10 @@ describe("POST /api/ai-posts", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(mockPrisma.postContent.update).toHaveBeenCalledWith({
-      where: { id: "server-content-id" },
-      data: {
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
         format: "markdown",
         markdown: "## New Section\n\nUpdated body",
-      },
-    });
-    expect(mockPrisma.postContent.update.mock.calls[0][0].data).not.toHaveProperty("content");
-    expect(mockPrisma.post.updateMany).toHaveBeenCalledWith({
-      where: { id: "post-1", userId: OWNER.id, updatedAt: new Date(EXPECTED_UPDATED_AT) },
-      data: expect.objectContaining({
-        updatedAt: expect.any(Date),
         metadata: {
           author: "Owner",
           date: "2025-01-01",
@@ -827,7 +975,9 @@ describe("POST /api/ai-posts", () => {
   });
 
   it("returns 400 when update has no fields to change", async () => {
-    const res = await postAiPost(makeAiPostRequest({ mode: "update", slug: "hello-world" }));
+    const res = await postAiPost(
+      makeAiPostRequest({ protocol: "draft-v1", mode: "update", slug: "hello-world" }),
+    );
     const body = await res.json();
 
     expect(res.status).toBe(400);
@@ -836,10 +986,11 @@ describe("POST /api/ai-posts", () => {
     expect(mockPrisma.post.updateMany).not.toHaveBeenCalled();
   });
 
-  it("reserves the old and new slugs together on rename", async () => {
+  it("stages a rename without changing public slug reservations", async () => {
     mockPrisma.post.findUnique.mockResolvedValueOnce(ownedPost());
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         newSlug: "next-title",
@@ -847,11 +998,8 @@ describe("POST /api/ai-posts", () => {
       }),
     );
     expect(res.status).toBe(200);
-    expect(mockPrisma.postSlug.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: { slug: "hello-world", postId: "post-1" } }),
-    );
-    expect(mockPrisma.postSlug.create).toHaveBeenCalledWith({
-      data: { slug: "next-title", postId: "post-1" },
+    expect(mockPrisma.postDraft.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ id: "post-1", slug: "next-title" }),
     });
   });
 
@@ -875,7 +1023,7 @@ describe("POST /api/ai-posts", () => {
     expect(mockPrisma.post.create).not.toHaveBeenCalled();
   });
 
-  it("cannot discard published images after a lost success response", async () => {
+  it("cannot discard saved draft images after a lost success response", async () => {
     const res = await postAiPost(makeAiPostRequest(validCreatePayload({ uploadBatch: BATCH })));
     expect(res.ok).toBe(true);
     expect(mockPrisma.blogUpload.deleteMany).toHaveBeenCalledWith({
@@ -922,6 +1070,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,
@@ -941,6 +1090,7 @@ describe("POST /api/ai-posts", () => {
 
     const res = await postAiPost(
       makeAiPostRequest({
+        protocol: "draft-v1",
         mode: "update",
         slug: "hello-world",
         expectedUpdatedAt: EXPECTED_UPDATED_AT,

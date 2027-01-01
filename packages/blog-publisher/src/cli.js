@@ -12,6 +12,7 @@ const USAGE = `用法：
   blog publish <file.md> [--dry-run] [--expected-updated-at ISO] [--allow-lossy]
   blog update <file.md> [--slug slug] [--expected-updated-at ISO] [--allow-lossy] [--dry-run]
 
+publish 和 update 只保存草稿，需在后台审核发布。更新已有草稿时请保留 YAML 中的 draftId。
 更新时 expectedUpdatedAt 可写入 YAML frontmatter，或通过命令参数传入。遇到旧正文转换警告，须在用户确认后显式传 --allow-lossy。`;
 
 function parseArgs(args) {

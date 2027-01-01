@@ -18,10 +18,18 @@ export default async function BoardPage() {
 
   return (
     <>
-      <ToolHeader title="同步微信读书">
+      <ToolHeader title="同步微信读书" backHref="/" backLabel="首页">
         通过微信读书技能网关更新书架、阅读进度和每日阅读时长。
         <Link href="/dashboard/posts" className="underline">
           管理博客文章
+        </Link>
+        <span aria-hidden> · </span>
+        <Link href="/utils/skills-reading" className="underline">
+          阅读工具调试
+        </Link>
+        <span aria-hidden> · </span>
+        <Link href="/dashboard/nav" className="underline">
+          导航总览
         </Link>
       </ToolHeader>
       <DashboardPage enabled={enabled} />

@@ -135,7 +135,7 @@ export default function ReadingSkillsDebugPage() {
 
   return (
     <div className="site-width pb-16 pt-6 sm:pt-10">
-      <ToolHeader title="阅读工具调试">
+      <ToolHeader title="阅读工具调试" backHref="/dashboard" backLabel="管理后台">
         查看工具清单或调用 <code>/api/skills/reading</code> 查询数据。所有操作均为只读。
       </ToolHeader>
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">

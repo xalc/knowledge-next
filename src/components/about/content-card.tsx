@@ -1,5 +1,6 @@
 import { ArrowUpRight, FolderOpen, Wrench } from "lucide-react";
 import Link from "next/link";
+import { publicTools } from "@/lib/site-nav";
 import { SectionHeading } from "./section-heading";
 
 const notes = [
@@ -7,11 +8,7 @@ const notes = [
   ["写作", "灵感、选题与文章草稿", "/docs/写作"],
   ["PMP", "项目管理与备考笔记", "/docs/PMP"],
 ];
-const tools = [
-  ["节假日日历", "/utils/calendar"],
-  ["文章管理", "/dashboard/posts"],
-  ["3D 时间轴", "/utils/timeline"],
-];
+const tools = publicTools.slice(0, 3);
 
 export default function ContentCard() {
   return (
@@ -36,7 +33,7 @@ export default function ContentCard() {
       <section>
         <SectionHeading icon={Wrench} title="工具箱" label="全部工具" href="/utils" />
         <ul className="divide-y">
-          {tools.map(([title, href]) => (
+          {tools.map(({ title, href }) => (
             <li key={href}>
               <Link
                 href={href}

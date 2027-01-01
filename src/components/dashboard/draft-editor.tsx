@@ -23,7 +23,15 @@ function fields({ title, slug, cover, description, tags, markdown }: DraftDetail
 }
 type Fields = ReturnType<typeof fields>;
 
-function Preview({ value, source }: { value: Fields; source: DraftDetail }) {
+function Preview({
+  value,
+  source,
+  convert = false,
+}: {
+  value: Fields;
+  source: DraftDetail;
+  convert?: boolean;
+}) {
   return (
     <article className="min-w-0 space-y-3 break-words rounded-lg border bg-card p-5 [overflow-wrap:anywhere]">
       <code className="text-xs text-muted-foreground">/blogs/{value.slug}</code>
@@ -37,8 +45,9 @@ function Preview({ value, source }: { value: Fields; source: DraftDetail }) {
         </>
       )}
       <ReadingContent
+        preview
         postcontent={
-          source.legacyContent && value.markdown === source.markdown
+          !convert && source.legacyContent && value.markdown === source.markdown
             ? { content: source.legacyContent }
             : { format: "markdown", markdown: value.markdown }
         }
@@ -66,7 +75,7 @@ export default function DraftEditor({ id, onClose }: Props) {
     };
   }, [id]);
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="min-w-0">
       {initial ? (
         <Editor initial={initial} onClose={onClose} />
       ) : (
@@ -77,7 +86,7 @@ export default function DraftEditor({ id, onClose }: Props) {
           <p role="status">{error || "正在读取草稿…"}</p>
         </>
       )}
-    </main>
+    </div>
   );
 }
 
@@ -88,10 +97,13 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
   const [conflict, setConflict] = useState(false);
   const [history, setHistory] = useState<{ revisionId: string; content: DraftDetail }>();
   const [review, setReview] = useState(false);
+  const [convert, setConvert] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const saved = fields(base);
-  const dirty = (Object.keys(saved) as (keyof Fields)[]).some(key => value[key] !== saved[key]);
+  const converting = base.format === "tiptap" && (convert || value.markdown !== base.markdown);
+  const dirty =
+    converting || (Object.keys(saved) as (keyof Fields)[]).some(key => value[key] !== saved[key]);
   const version = { id: base.id, expectedUpdatedAt: base.updatedAt };
   const blocked = busy || conflict;
 
@@ -104,6 +116,7 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
 
   const adopt = (next: DraftDetail, keepInput = false) => {
     setBase(next);
+    setConvert(false);
     if (!keepInput) setValue(fields(next));
     setHistory(undefined);
     setLatest(undefined);
@@ -148,7 +161,10 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
       (!history || !window.confirm("将这份历史版本恢复到草稿？当前草稿将保留在历史中。"))
     )
       return;
-    const lossy = kind === "save" && value.markdown !== base.markdown && base.warnings.length > 0;
+    const lossy =
+      kind === "save" &&
+      (converting || value.markdown !== base.markdown) &&
+      base.warnings.length > 0;
     if (lossy && !window.confirm("旧文转换可能丢失内容。已核对转换提示并接受这些改动？")) return;
     await run(async () => {
       const result =
@@ -156,6 +172,7 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
           ? await saveDraft({
               ...version,
               ...value,
+              ...(converting ? { convertToMarkdown: true } : {}),
               tags: value.tags
                 .split(/[,，]/)
                 .map(t => t.trim())
@@ -215,6 +232,25 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
         )}
       </header>
       <h1 className="text-2xl font-semibold">{review ? "发布前审核" : "编辑草稿"}</h1>
+      {!review && base.format === "tiptap" && (
+        <label className="flex items-start gap-3 rounded-lg border bg-card p-4 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-[hsl(var(--brand))]"
+            checked={converting}
+            disabled={busy || value.markdown !== base.markdown}
+            onChange={event => setConvert(event.target.checked)}
+          />
+          <span className="space-y-1">
+            <span className="block font-medium">将旧版正文转为 Markdown 草稿</span>
+            <span className="block text-muted-foreground">
+              {converting
+                ? "预览已按 Markdown 排版。保存后仍需审核发布。"
+                : "只改文章信息会保留原格式，修改正文时自动转换。"}
+            </span>
+          </span>
+        </label>
+      )}
       {base.liveStatus === "unpublished" && (
         <p role="status">这篇文章已下架。确认发布后将重新公开。</p>
       )}
@@ -306,7 +342,7 @@ function Editor({ initial, onClose }: { initial: DraftDetail; onClose: Props["on
             <section aria-label="实时预览" className="min-w-0 space-y-2">
               <h2 className="text-sm font-medium">实时预览</h2>
               <div className="max-h-[55vh] overflow-auto">
-                <Preview source={base} value={value} />
+                <Preview source={base} value={value} convert={converting} />
               </div>
             </section>
           </div>

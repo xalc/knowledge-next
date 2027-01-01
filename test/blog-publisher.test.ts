@@ -64,6 +64,15 @@ describe("blog publisher config and Markdown", () => {
     expect(findSensitiveContent("-----BEGIN PRIVATE KEY-----")).toContain("私钥块");
   });
 
+  it("distinguishes FormData field access from a credential value", () => {
+    const lookup = '  const password = formData.get("password");';
+    expect(findSensitiveContent(lookup)).toEqual([]);
+    expect(findSensitiveContent('const password = "formData.get";')).toContain("凭据字段及疑似值");
+    expect(findSensitiveContent(lookup + "\npassword: still-not-public")).toContain(
+      "凭据字段及疑似值",
+    );
+  });
+
   it("deduplicates local images and takes expectedUpdatedAt from YAML", () => {
     const file = createPostDir(
       `---\nmode: update\nslug: old-post\nexpectedUpdatedAt: "2026-12-30T10:20:30.000Z"\ntags: [notes, notes]\n---\n\n![one](./assets/image.png)\n\n![two](assets/../assets/image.png)\n`,

@@ -13,7 +13,10 @@ function warn(collector: WarningCollector, message: string) {
 }
 
 function escapeText(value: string): string {
-  return value.replace(/([\\`*_{}[\]()#+\-.!|<>&~])/g, "\\$1");
+  // Keep plain URLs as text. GFM would include literal backslashes in an autolink.
+  return value
+    .replace(/([\\`*_{}[\]()#+\-.!|<>&~])/g, "\\$1")
+    .replace(/(https?):\/\//gi, "$1\\://");
 }
 
 function escapeTableCell(value: string, collector: WarningCollector): string {
@@ -129,17 +132,24 @@ function renderBlocks(nodes: JsonObject[], collector: WarningCollector): string[
   for (const node of nodes) {
     const children = childrenOf(node);
     switch (node.type) {
-      case "paragraph":
+      case "paragraph": {
         warnOnUnsupportedAlignment(node, collector);
-        result.push(children.map(child => inline(child, collector)).join(""));
+        // Leading spaces on a rich text paragraph must not start a code block.
+        const paragraph = children.map(child => inline(child, collector)).join("");
+        result.push(paragraph.trim().replace(/^[ \t]+(?=\S)/gm, ""));
         break;
+      }
       case "heading": {
         warnOnUnsupportedAlignment(node, collector);
         const attrs = isObject(node.attrs) ? node.attrs : {};
         const level = typeof attrs.level === "number" ? Math.min(Math.max(attrs.level, 1), 6) : 1;
-        result.push(
-          `${"#".repeat(level)} ${children.map(child => inline(child, collector)).join("")}`,
-        );
+        // An ATX heading ends at the first newline. Keep its entire label together.
+        const label = children
+          .map(child => inline(child, collector))
+          .join("")
+          .replace(/[ \t]*[\r\n]+[ \t]*/g, " ")
+          .trim();
+        result.push(`${"#".repeat(level)} ${label}`);
         break;
       }
       case "bulletList":

@@ -1,612 +1,518 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  ArrowUpRight,
-  Copy,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  LayoutGrid,
+  ChevronLeft,
+  ChevronRight,
   Download,
-  Eye,
+  Ellipsis,
+  FileArchive,
   FileText,
+  ListFilter,
   Loader2,
-  Pencil,
   Search,
   X,
 } from "lucide-react";
+import { listManagedPosts, type ManagedPostListResult } from "@/app/dashboard/actions";
+import { BlogCover } from "@/components/blogs/blog-cover";
+import { getPostCover } from "@/components/blogs/illustrations";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import dynamic from "next/dynamic";
-import { buildMarkdownExport, saveTextFile } from "@/components/dashboard/markdown-export";
 import {
-  getManagedPost,
-  listManagedPosts,
-  listDrafts,
-  setManagedPostStatus,
-  listManagedPostRevisions,
-  getManagedPostRevision,
-  restoreManagedPostRevision,
-  type ManagedPostRevision,
-  type ManagedRevisionDetail,
-  type ManagedPostDetail,
-  type ManagedPostSummary,
-} from "@/app/dashboard/actions";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { saveFile } from "./markdown-export";
+import { buildIndex, dateLabel, noFilters, scopes, type Filters, type Scope } from "./post-index";
+import PostDetail from "./post-detail";
 
 const DraftEditor = dynamic(() => import("./draft-editor"), {
   loading: () => <p role="status">正在打开编辑器…</p>,
 });
-type DraftList = NonNullable<Awaited<ReturnType<typeof listDrafts>>["drafts"]>;
+const pageSize = 20;
+type Props = { initialDraftId?: string | null; initialIndex?: ManagedPostListResult };
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
-
-export default function PostsDashboardPage({
-  initialDraftId = null,
-}: {
-  initialDraftId?: string | null;
-}) {
-  const [posts, setPosts] = useState<ManagedPostSummary[]>([]);
-  const [sources, setSources] = useState<string[]>([]);
-  const [total, setTotal] = useState(0);
+export default function PostsDashboardPage({ initialDraftId = null, initialIndex }: Props) {
+  const [index, setIndex] = useState(initialIndex);
+  const [draftId, setDraftId] = useState(initialDraftId);
+  const [filters, setFilters] = useState(noFilters);
+  const [scope, setScope] = useState<Scope>("all");
+  const [oldest, setOldest] = useState(false);
   const [page, setPage] = useState(1);
-  const [query, setQuery] = useState("");
-  const [source, setSource] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string>();
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const [wide, setWide] = useState(false);
   const [message, setMessage] = useState("");
-  const [expandedSlug, setExpandedSlug] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, ManagedPostDetail>>({});
-  const [busySlug, setBusySlug] = useState<string | null>(null);
-  const [draftId, setDraftId] = useState<string | null>(initialDraftId);
-  const [drafts, setDrafts] = useState<DraftList>([]);
-  const [draftError, setDraftError] = useState("");
-  const [loadingDrafts, setLoadingDrafts] = useState(true);
-  const [reload, setReload] = useState(0);
-  const [historySlug, setHistorySlug] = useState<string | null>(null);
-  const [revisions, setRevisions] = useState<ManagedPostRevision[]>([]);
-  const [revisionDetail, setRevisionDetail] = useState<ManagedRevisionDetail | null>(null);
-  const [lifecycleBusy, setLifecycleBusy] = useState(false);
-  const historyRequest = useRef(0);
-  const detailRequestSeq = useRef<Record<string, number>>({});
-
-  const pageCount = useMemo(() => Math.max(1, Math.ceil(total / 20)), [total]);
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const listScroll = useRef(0);
+  const pageScroll = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setMessage("");
-    void listManagedPosts({ query, source, from, to, page }).then(result => {
-      if (!active) return;
-      if (!result.ok) {
-        setMessage(result.message ?? "文章列表读取失败。");
-        setPosts([]);
-        setTotal(0);
-      } else {
-        setPosts(result.posts ?? []);
-        setSources(result.sources ?? []);
-        setTotal(result.total ?? 0);
-      }
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [query, source, from, to, page]);
-
-  const reloadDrafts = () => {
-    setLoadingDrafts(true);
-    setReload(v => v + 1);
-  };
+    const media = window.matchMedia?.("(min-width: 1024px)");
+    const sync = () => setWide(media?.matches ?? true);
+    sync();
+    media?.addEventListener("change", sync);
+    return () => media?.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
-    if (draftId) return;
+    if (draftId || (initialIndex && refresh === 0)) return;
     let active = true;
-    void listDrafts()
+    void listManagedPosts()
+      .catch(() => ({ ok: false as const, message: "文章列表读取失败，请检查网络。" }))
       .then(result => {
         if (!active) return;
-        setDrafts(result.drafts ?? []);
-        setDraftError(result.ok ? "" : (result.message ?? "草稿列表读取失败。"));
-      })
-      .catch(() => {
-        if (active) setDraftError("草稿列表读取失败。");
-      })
-      .finally(() => {
-        if (active) setLoadingDrafts(false);
+        setIndex(result);
+        setBusy(false);
       });
     return () => {
       active = false;
     };
-  }, [draftId, reload]);
+  }, [refresh, draftId, initialIndex]);
 
-  const openEditor = (id: string | null, notice = "") => {
+  function reload(notice = "") {
+    setBusy(true);
+    setMessage(notice);
+    setRefresh(n => n + 1);
+  }
+
+  function resetPage() {
+    setPage(1);
+    setSelected(undefined);
+    setMobileDetail(false);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }
+
+  function filter(next: Partial<Filters>) {
+    resetPage();
+    setFilters(previous => ({ ...previous, ...next }));
+  }
+
+  function backToList() {
+    setMobileDetail(false);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, pageScroll.current);
+      const current = listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]');
+      (current ?? searchRef.current)?.focus({ preventScroll: true });
+    });
+  }
+
+  function openEditor(id: string | null, notice = "") {
     const url = new URL(window.location.href);
-    if (id) url.searchParams.set("draft", id);
-    else url.searchParams.delete("draft");
+    if (id) {
+      url.searchParams.set("draft", id);
+      listScroll.current = listRef.current?.scrollTop ?? 0;
+      setSelected(id);
+    } else {
+      url.searchParams.delete("draft");
+      reload(notice);
+      requestAnimationFrame(() => {
+        if (listRef.current) listRef.current.scrollTop = listScroll.current;
+        document.getElementById("article-title")?.focus({ preventScroll: true });
+      });
+    }
     window.history.replaceState(null, "", url.href);
     setDraftId(id);
-    setMessage(notice);
-    setHistorySlug(null);
-    setExpandedSlug(null);
-    if (!id) {
-      setLoadingDrafts(true);
-      void refreshList();
-    }
-    window.scrollTo?.(0, 0);
-  };
+    window.scrollTo(0, 0);
+  }
 
-  const loadDetail = async (slug: string) => {
-    const requestId = (detailRequestSeq.current[slug] ?? 0) + 1;
-    detailRequestSeq.current[slug] = requestId;
-    setBusySlug(slug);
-    const result = await getManagedPost(slug);
-    if (detailRequestSeq.current[slug] !== requestId) {
-      return null;
-    }
-    setBusySlug(current => (current === slug ? null : current));
-    if (!result.ok || !result.post) {
-      setMessage(result.message ?? "文章详情读取失败。");
-      return null;
-    }
-    setDetails(current => ({ ...current, [slug]: result.post as ManagedPostDetail }));
-    return result.post;
-  };
-
-  const invalidateDetail = async (slug: string) => {
-    detailRequestSeq.current[slug] = (detailRequestSeq.current[slug] ?? 0) + 1;
-    setDetails(current => {
-      const next = { ...current };
-      delete next[slug];
-      return next;
-    });
-    if (expandedSlug === slug) {
-      await loadDetail(slug);
-    }
-  };
-
-  const togglePreview = async (slug: string) => {
-    if (expandedSlug === slug) {
-      setExpandedSlug(null);
-      return;
-    }
-    const detail = await loadDetail(slug);
-    if (detail) setExpandedSlug(slug);
-  };
-
-  const refreshList = async () => {
-    const result = await listManagedPosts({ query, source, from, to, page });
-    if (result.ok) {
-      setPosts(result.posts ?? []);
-      setTotal(result.total ?? 0);
-      setSources(result.sources ?? []);
-    }
-  };
-
-  const openHistory = async (slug: string) => {
-    const request = ++historyRequest.current;
-    setHistorySlug(slug);
-    setRevisionDetail(null);
-    setRevisions([]);
-    const result = await listManagedPostRevisions(slug);
-    if (historyRequest.current !== request) return;
-    if (result.ok) setRevisions(result.revisions ?? []);
-    else setMessage(result.message ?? "历史版本读取失败。");
-  };
-
-  const previewRevision = async (slug: string, revisionId: string) => {
-    const request = ++historyRequest.current;
-    const result = await getManagedPostRevision(slug, revisionId);
-    if (historyRequest.current !== request) return;
-    if (result.ok && result.revision) setRevisionDetail(result.revision);
-    else setMessage(result.message ?? "版本读取失败。");
-  };
-
-  const changeStatus = async (post: ManagedPostSummary) => {
-    setLifecycleBusy(true);
+  async function exportAll() {
+    setExporting(true);
+    setMessage("");
     try {
-      const status = post.status === "unpublished" ? "published" : "unpublished";
-      const result = await setManagedPostStatus({
-        slug: post.slug,
-        expectedUpdatedAt: post.updatedAt,
-        status,
-      });
-      setMessage(
-        result.ok
-          ? status === "published"
-            ? "文章已重新发布。"
-            : "文章已下架。"
-          : (result.message ?? "状态更新失败。"),
-      );
-      await refreshList();
-      reloadDrafts();
-      await invalidateDetail(post.slug);
-    } finally {
-      setLifecycleBusy(false);
-    }
-  };
-
-  const restoreRevision = async (post: ManagedPostSummary, revisionId: string) => {
-    const current = drafts.find(d => d.id === post.id);
-    if (
-      !window.confirm(
-        current
-          ? "用该版本替换现有草稿？原稿会保留在草稿历史中，线上文章不变。"
-          : "将该版本恢复到草稿？审核发布前不会影响线上文章。",
-      )
-    )
-      return;
-    setLifecycleBusy(true);
-    try {
-      const result = await restoreManagedPostRevision({
-        slug: post.slug,
-        revisionId,
-        expectedDraftUpdatedAt: current?.updatedAt ?? null,
-        expectedUpdatedAt: post.updatedAt,
-      });
-      if (result.ok) openEditor(result.draftId ?? post.id);
-      else {
-        setMessage(result.message ?? "恢复失败，请核对最新版本后重试。");
-        reloadDrafts();
-        await refreshList();
+      const response = await fetch("/dashboard/posts/export", { cache: "no-store" });
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
+        setMessage(response.status === 401 ? "请重新登录后导出。" : "导出失败，请刷新列表后重试。");
+        return;
       }
-    } finally {
-      setLifecycleBusy(false);
-    }
-  };
-
-  const copyLink = async (slug: string) => {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/blogs/${slug}`);
-      setMessage("文章链接已复制。");
+      saveFile("posts-markdown.zip", await response.blob());
+      const warnings = Number(response.headers.get("X-Post-Warnings"));
+      setMessage(
+        `已导出 ${response.headers.get("X-Post-Count")} 篇正式文章，不含草稿。${warnings ? `其中 ${warnings} 篇有转换提示，请查看压缩包中的目录。` : ""}`,
+      );
     } catch {
-      setMessage("复制失败，请从预览链接手动复制。");
+      setMessage("导出失败，请检查网络后重试。");
+    } finally {
+      setExporting(false);
     }
-  };
-
-  const exportMarkdown = async (slug: string) => {
-    const detail = await loadDetail(slug);
-    if (!detail) return;
-    saveTextFile(`${slug}.md`, buildMarkdownExport(detail));
-    setMessage("Markdown 已下载；文件包含来源元数据和旧文转换警告。");
-  };
+  }
 
   if (draftId)
     return <DraftEditor key={draftId} id={draftId} onClose={notice => openEditor(null, notice)} />;
 
-  return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="mb-2 text-sm font-medium uppercase tracking-[0.14em] text-primary">
-            Blog 3.0
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight">文章管理</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            新文章和改动都先保存为草稿。只有确认发布后，读者才能看到更新。
-          </p>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/blogs/new" className="gap-2">
-            <FileText className="h-4 w-4" />
-            旧草稿导出
-          </Link>
-        </Button>
-      </header>
+  const posts = index?.ok ? index.posts : [];
+  const drafts = index?.ok ? index.drafts : [];
+  const { counts, entries } = buildIndex(posts, drafts, filters, scope, oldest);
+  const pages = Math.max(1, Math.ceil(entries.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const rows = entries.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const active = rows.find(row => row.current.id === selected) ?? rows[0];
+  const focusDetail = mobileDetail && !!active;
+  const sources = [...new Set([...posts, ...drafts].map(item => item.source))].sort();
+  const advanced = !!(filters.from || filters.to || filters.source);
+  const filtered = !!(filters.query || advanced);
 
-      <section
-        aria-label="待审核草稿"
-        className="mb-8 overflow-hidden rounded-xl border bg-card shadow-sm"
-      >
-        <h2 className="flex items-center gap-2 bg-muted/40 px-5 py-3 font-semibold">
-          待审核草稿{" "}
-          {!loadingDrafts && !draftError && (
-            <span className="rounded-full bg-primary px-2 text-xs leading-5 text-primary-foreground">
-              {drafts.length}
-            </span>
-          )}
-        </h2>
-        {loadingDrafts ? (
-          <p role="status" className="p-5 text-sm">
-            正在读取草稿…
-          </p>
-        ) : draftError ? (
-          <p role="alert" className="p-5">
-            {draftError}{" "}
-            <Button variant="outline" onClick={reloadDrafts}>
-              重试
-            </Button>
-          </p>
-        ) : drafts.length === 0 ? (
-          <p className="p-5 text-sm text-muted-foreground">暂无待审核草稿。</p>
-        ) : (
-          <ul className="max-h-96 divide-y overflow-auto">
-            {drafts.map(d => (
-              <li key={d.id} className="flex items-center justify-between gap-3 px-5 py-4">
-                <div className="min-w-0 break-words">
-                  <h3 className="font-medium">{d.title}</h3>
-                  <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                    <code>/blogs/{d.slug}</code>
-                    <span>更新于 {formatDate(d.updatedAt)}</span>
-                  </div>
-                </div>
-                <Button disabled={lifecycleBusy} onClick={() => openEditor(d.id)} size="sm">
-                  审核草稿
-                </Button>
-              </li>
-            ))}
-          </ul>
+  return (
+    <div className="min-w-0">
+      <div
+        className={cn(
+          "mb-6 flex flex-wrap items-center justify-between gap-2",
+          focusDetail && "hidden lg:flex",
         )}
-      </section>
-      <h2 className="mb-3 text-xl font-semibold">正式文章</h2>
-      <section className="mb-6 rounded-xl border bg-card p-4 shadow-sm" aria-label="文章筛选">
-        <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_180px_160px_160px]">
-          <label className="relative block">
-            <span className="sr-only">搜索文章</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="pl-9"
-              value={query}
-              onChange={event => {
-                setPage(1);
-                setQuery(event.target.value);
-              }}
-              placeholder="搜索标题、摘要或 slug"
-            />
-          </label>
-          <label className="block">
-            <span className="sr-only">按来源筛选</span>
-            <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              value={source}
-              onChange={event => {
-                setPage(1);
-                setSource(event.target.value);
-              }}
-            >
-              <option value="">所有来源</option>
-              {sources.map(value => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-              {!sources.includes("未标记来源") && <option value="未标记来源">未标记来源</option>}
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-muted-foreground">更新日期起</span>
-            <Input
-              type="date"
-              value={from}
-              onChange={event => {
-                setPage(1);
-                setFrom(event.target.value);
-              }}
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-muted-foreground">更新日期止</span>
-            <Input
-              type="date"
-              value={to}
-              onChange={event => {
-                setPage(1);
-                setTo(event.target.value);
-              }}
-            />
-          </label>
+      >
+        <h1 className="shrink-0 text-2xl font-semibold tracking-tight sm:text-3xl">文章管理</h1>
+        <div className="flex items-center gap-2">
+          <Button
+            disabled={exporting || !posts.length}
+            onClick={exportAll}
+            title="打包全部已发布和已下架文章，不含草稿"
+            className="px-3 shadow-none"
+          >
+            {exporting ? <Loader2 className="animate-spin" /> : <Download />}
+            <span>
+              {exporting ? (
+                "正在导出"
+              ) : (
+                <>
+                  导出全部<span className="hidden sm:inline"> Markdown</span>
+                </>
+              )}
+            </span>
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label="管理工具">
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link href="/blogs/new">
+                  <FileArchive />
+                  旧草稿导出
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href="/dashboard/nav">
+                  <LayoutGrid />
+                  导航总览
+                </Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-          <span>{total} 篇文章</span>
-          {(query || source || from || to) && (
-            <button
-              className="inline-flex items-center gap-1 hover:text-foreground"
-              onClick={() => {
-                setQuery("");
-                setSource("");
-                setFrom("");
-                setTo("");
-                setPage(1);
-              }}
-            >
-              <X className="h-3.5 w-3.5" /> 清除筛选
-            </button>
-          )}
-        </div>
-      </section>
+      </div>
 
       {message && (
-        <div className="mb-4 rounded-lg border bg-muted/40 px-4 py-3 text-sm" role="status">
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-3 rounded-md bg-muted px-3 py-2 text-sm"
+        >
           {message}
+          <button aria-label="关闭提示" onClick={() => setMessage("")} className="p-1">
+            <X size={16} />
+          </button>
         </div>
       )}
-
-      {loading ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> 正在读取文章…
-        </div>
-      ) : posts.length === 0 ? (
-        <div className="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
-          没有符合条件的文章。
+      {!index ? (
+        <p role="status" className="py-12 text-center text-muted-foreground">
+          正在读取文章…
+        </p>
+      ) : index.ok === false ? (
+        <div role="alert" className="space-y-3 py-12 text-center">
+          <p>{index.message}</p>
+          <Button variant="outline" disabled={busy} onClick={() => reload()}>
+            重试
+          </Button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {posts.map(post => (
-            <article key={post.id} className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-semibold leading-snug">{post.title}</h2>
-                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-                      {post.source}
-                    </span>
-                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs">
-                      {post.status === "unpublished" ? "已下架" : "已发布"}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">{post.description}</p>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
-                    <code>/{post.slug}</code>
-                    <span>更新于 {formatDate(post.updatedAt)}</span>
-                    {post.tags.map(tag => (
-                      <span key={tag} className="rounded-full border px-2 py-0.5">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => void togglePreview(post.slug)}>
-                    {busySlug === post.slug ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Eye className="mr-1.5 h-3.5 w-3.5" />
-                    )}
-                    {expandedSlug === post.slug ? "收起预览" : "预览"}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void copyLink(post.slug)}>
-                    <Copy className="mr-1.5 h-3.5 w-3.5" /> 复制链接
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void exportMarkdown(post.slug)}
-                  >
-                    <Download className="mr-1.5 h-3.5 w-3.5" /> 导出 Markdown
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={lifecycleBusy}
-                    onClick={() => openEditor(post.id)}
-                  >
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> 编辑草稿
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={lifecycleBusy}
-                    onClick={() => void changeStatus(post)}
-                  >
-                    {post.status === "unpublished" ? "重新发布" : "下架"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
+        <>
+          <div
+            className={cn(
+              "mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between",
+              focusDetail && "hidden lg:flex",
+            )}
+          >
+            <div
+              role="group"
+              aria-label="文章状态"
+              className="flex flex-wrap justify-between gap-1 text-sm sm:justify-start sm:gap-6"
+            >
+              {(Object.keys(scopes) as Scope[]).map(key => (
+                <button
+                  key={key}
+                  aria-pressed={scope === key}
+                  className="inline-flex min-h-10 items-center gap-1 whitespace-nowrap border-b-2 border-transparent text-muted-foreground hover:text-foreground aria-pressed:border-brand aria-pressed:font-semibold aria-pressed:text-foreground sm:gap-2"
+                  onClick={() => {
+                    resetPage();
+                    setScope(key);
+                  }}
+                >
+                  {scopes[key]}{" "}
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                    {counts[key]}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1 lg:w-72">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  ref={searchRef}
+                  aria-label="搜索文章"
+                  placeholder="搜索标题、摘要、标签…"
+                  className="bg-card pl-9 pr-8 shadow-none"
+                  value={filters.query}
+                  onChange={event => filter({ query: event.target.value })}
+                />
+                {filters.query && (
+                  <button
+                    aria-label="清空搜索"
+                    className="absolute right-1 top-1 p-1.5"
                     onClick={() => {
-                      if (historySlug === post.slug) {
-                        historyRequest.current++;
-                        setHistorySlug(null);
-                      } else void openHistory(post.slug);
+                      filter({ query: "" });
+                      searchRef.current?.focus();
                     }}
                   >
-                    历史版本
-                  </Button>
-                  {post.status !== "unpublished" && (
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/blogs/${post.slug}`} target="_blank" rel="noreferrer">
-                        <ArrowUpRight className="mr-1.5 h-3.5 w-3.5" /> 打开文章
-                      </Link>
-                    </Button>
-                  )}
-                </div>
+                    <X size={16} />
+                  </button>
+                )}
               </div>
-
-              {historySlug === post.slug && (
-                <section className="mt-5 space-y-3 border-t pt-4" aria-label="历史版本">
-                  <h3 className="font-medium">历史版本</h3>
-                  {revisions.length === 0 && (
-                    <p className="text-sm text-muted-foreground">暂无历史版本。</p>
-                  )}
-                  {revisions.map(revision => (
-                    <div key={revision.id} className="flex flex-wrap items-center gap-3 text-sm">
-                      <span className="flex-1">
-                        {revision.title} · {formatDate(revision.previousUpdatedAt)}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void previewRevision(post.slug, revision.id)}
-                      >
-                        查看版本
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={lifecycleBusy || loadingDrafts || !!draftError}
-                        onClick={() => void restoreRevision(post, revision.id)}
-                      >
-                        恢复到草稿
-                      </Button>
-                    </div>
-                  ))}
-                  {revisionDetail && (
-                    <div className="space-y-2 rounded-lg bg-muted p-3">
-                      <p className="font-medium">{revisionDetail.title}</p>
-                      <p className="text-sm">{revisionDetail.description}</p>
-                      {revisionDetail.warnings.map(warning => (
-                        <p key={warning} className="text-sm text-amber-700">
-                          {warning}
-                        </p>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className={cn("px-3 shadow-none", advanced && "border-brand text-brand")}
+                  >
+                    <ListFilter />
+                    筛选{advanced && "中"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  className="max-w-[calc(100vw-2rem)] space-y-4 text-sm"
+                  aria-label="文章筛选"
+                >
+                  <label className="block space-y-1.5">
+                    来源
+                    <select
+                      className="h-9 w-full rounded-md border bg-background px-2"
+                      value={filters.source}
+                      onChange={e => filter({ source: e.target.value })}
+                    >
+                      <option value="">所有来源</option>
+                      {sources.map(source => (
+                        <option key={source}>{source}</option>
                       ))}
-                      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-sm">
-                        {revisionDetail.markdown}
-                      </pre>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {expandedSlug === post.slug && details[post.slug] && (
-                <div className="mt-5 border-t pt-4">
-                  {details[post.slug].warnings.length > 0 && (
-                    <div className="mb-3 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-                      <p className="font-medium">旧文转换提示</p>
-                      <ul className="mt-1 list-inside list-disc">
-                        {details[post.slug].warnings.map((warning, index) => (
-                          <li key={`${index}-${warning}`}>{warning}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/50 p-4 text-sm leading-6">
-                    {details[post.slug].markdown || "（正文为空）"}
-                  </pre>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    更新日期起
+                    <Input
+                      type="date"
+                      max={filters.to}
+                      value={filters.from}
+                      onChange={e => filter({ from: e.target.value })}
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    更新日期止
+                    <Input
+                      type="date"
+                      min={filters.from}
+                      value={filters.to}
+                      onChange={e => filter({ to: e.target.value })}
+                    />
+                  </label>
+                  <Button variant="outline" className="w-full" onClick={() => filter(noFilters)}>
+                    清除筛选
+                  </Button>
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+          {active ? (
+            <div
+              aria-busy={busy}
+              className="min-w-0 overflow-hidden rounded-xl border bg-card lg:grid lg:h-[max(540px,calc(100dvh-268px))] lg:grid-cols-[34%_minmax(0,1fr)]"
+            >
+              <section
+                aria-label="文章列表"
+                className={cn(
+                  "min-h-0 min-w-0 flex-col lg:flex lg:border-r",
+                  focusDetail ? "hidden" : "flex",
+                )}
+              >
+                <div className="flex min-h-[53px] shrink-0 flex-wrap items-center justify-between border-b px-4 text-xs text-muted-foreground">
+                  <span aria-live="polite">{entries.length} 篇文章</span>
+                  <button
+                    className="inline-flex h-9 items-center gap-1.5 hover:text-foreground"
+                    onClick={() => {
+                      resetPage();
+                      setOldest(!oldest);
+                    }}
+                  >
+                    {oldest ? <ArrowUpNarrowWide size={15} /> : <ArrowDownWideNarrow size={15} />}
+                    {oldest ? "最早更新" : "最近更新"}
+                  </button>
+                </div>
+                <ul ref={listRef} className="min-h-0 flex-1 divide-y lg:overflow-y-auto">
+                  {rows.map(({ current: item, draft }) => {
+                    const cover = getPostCover(item.slug, item.cover);
+                    const chosen = item.id === active.current.id && (wide || !!selected);
+                    return (
+                      <li key={item.id}>
+                        <button
+                          aria-current={chosen}
+                          disabled={busy}
+                          className="group relative flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/60 focus-visible:outline-offset-[-3px] aria-[current=true]:bg-brand/[.065] aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-0 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-brand"
+                          onClick={() => {
+                            setSelected(item.id);
+                            setMessage("");
+                            if (!wide) {
+                              pageScroll.current = window.scrollY;
+                              setMobileDetail(true);
+                              window.scrollTo(0, 0);
+                              requestAnimationFrame(() =>
+                                backRef.current?.focus({ preventScroll: true }),
+                              );
+                            }
+                          }}
+                        >
+                          {cover && /^(?:https?:\/\/|\/(?!\/))/i.test(cover) ? (
+                            <BlogCover
+                              src={cover}
+                              fallbackTitle={item.title}
+                              className="h-[52px] w-[60px] shrink-0"
+                              sizes="60px"
+                            />
+                          ) : (
+                            <span className="grid h-[52px] w-[60px] shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                              <FileText size={20} strokeWidth={1.5} />
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="line-clamp-2 text-[15px] font-medium leading-[1.45] [overflow-wrap:anywhere] group-aria-[current=true]:font-semibold">
+                              {item.title}
+                            </span>
+                            <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1.5",
+                                  item.status === "draft" && "text-brand",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "size-1.5 rounded-full",
+                                    item.status === "draft"
+                                      ? "bg-brand"
+                                      : item.status === "published"
+                                        ? "bg-emerald-600"
+                                        : "bg-muted-foreground",
+                                  )}
+                                />
+                                {scopes[item.status]}
+                              </span>
+                              {draft && item.status !== "draft" && (
+                                <span className="text-brand">有草稿</span>
+                              )}
+                              <time dateTime={item.updatedAt} className="tabular-nums">
+                                {dateLabel(item.updatedAt)}
+                              </time>
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {pages > 1 && (
+                  <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="上一页"
+                      disabled={currentPage <= 1}
+                      onClick={() => {
+                        resetPage();
+                        setPage(currentPage - 1);
+                      }}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    第 {currentPage} / {pages} 页
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="下一页"
+                      disabled={currentPage >= pages}
+                      onClick={() => {
+                        resetPage();
+                        setPage(currentPage + 1);
+                      }}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                )}
+              </section>
+              {(wide || focusDetail) && (
+                <div className="min-h-0 min-w-0">
+                  <Button
+                    ref={backRef}
+                    className="ml-2 mt-2 lg:hidden"
+                    variant="ghost"
+                    onClick={backToList}
+                  >
+                    <ChevronLeft />
+                    返回目录
+                  </Button>
+                  <PostDetail
+                    key={`${active.current.id}-${active.current.status}-${active.current.updatedAt}-${active.post?.updatedAt}`}
+                    entry={active}
+                    onEdit={openEditor}
+                    onRefresh={reload}
+                    onBusy={setBusy}
+                    disabled={busy}
+                  />
                 </div>
               )}
-            </article>
-          ))}
-        </div>
+            </div>
+          ) : (
+            <div className="flex min-h-64 flex-col items-center justify-center gap-4 rounded-xl border bg-card px-4 text-center">
+              <FileText size={30} strokeWidth={1.4} className="text-muted-foreground" />
+              <p>
+                {filtered
+                  ? "没有符合条件的文章"
+                  : scope === "draft"
+                    ? "暂无待审核草稿"
+                    : "这里还没有文章"}
+              </p>
+              {filtered && (
+                <Button variant="outline" onClick={() => filter(noFilters)}>
+                  清除筛选
+                </Button>
+              )}
+            </div>
+          )}
+        </>
       )}
-
-      <footer className="mt-5 flex items-center justify-between text-sm text-muted-foreground">
-        <span>
-          第 {page} / {pageCount} 页
-        </span>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setPage(current => current - 1)}
-            disabled={page <= 1 || loading}
-          >
-            上一页
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setPage(current => current + 1)}
-            disabled={page >= pageCount || loading}
-          >
-            下一页
-          </Button>
-        </div>
-      </footer>
-    </main>
+    </div>
   );
 }

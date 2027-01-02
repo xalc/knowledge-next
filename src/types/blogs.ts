@@ -26,6 +26,7 @@ export type Blog = {
   createdAt: Date | string | number;
   updatedAt: Date | string | number;
   cover?: string;
+  readingMinutes?: number;
   postcontent?: PostContent;
   provenance?: BlogProvenance | null;
 };

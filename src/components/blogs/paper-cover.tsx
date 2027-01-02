@@ -24,14 +24,14 @@ export function PaperCover({
         src="/images/paper-cover-light.webp"
         alt=""
         fill
-        sizes="(min-width: 1024px) 320px, (min-width: 640px) 240px, 60vw"
+        unoptimized
         className="object-cover dark:hidden"
       />
       <Image
         src="/images/paper-cover-dark.webp"
         alt=""
         fill
-        sizes="(min-width: 1024px) 320px, (min-width: 640px) 240px, 60vw"
+        unoptimized
         className="hidden object-cover dark:block"
       />
     </div>

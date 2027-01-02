@@ -2,9 +2,9 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
- * Paper-and-ink backdrop for posts without a cover image.
- * The artwork is a faint ink-wash ridge with a small muted sun, quiet enough
- * to sit behind list copy without competing with neighbouring photos.
+ * Ink-wash backdrop for posts without a cover image.
+ * The artwork is a layered mountain landscape with a small vermilion sun,
+ * muted enough to read as a painting without competing with real photos.
  */
 export function PaperCover({
   className,
@@ -23,14 +23,14 @@ export function PaperCover({
         src="/images/paper-cover-light.webp"
         alt=""
         fill
-        sizes="(min-width: 640px) 176px, 26vw"
+        sizes="(min-width: 1024px) 320px, (min-width: 640px) 240px, 60vw"
         className="object-cover dark:hidden"
       />
       <Image
         src="/images/paper-cover-dark.webp"
         alt=""
         fill
-        sizes="(min-width: 640px) 176px, 26vw"
+        sizes="(min-width: 1024px) 320px, (min-width: 640px) 240px, 60vw"
         className="hidden object-cover dark:block"
       />
     </div>

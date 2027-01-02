@@ -6,7 +6,8 @@ import { ModeToggle } from "@/components/header/theme-selector";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/actions/auth", () => ({ signoff: vi.fn() }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ theme: "light", setTheme: vi.fn() }) }));
+const theme = vi.hoisted(() => ({ resolvedTheme: "light", setTheme: vi.fn() }));
+vi.mock("next-themes", () => ({ useTheme: () => theme }));
 
 it("keeps header menus from locking page scrolling", async () => {
   const user = userEvent.setup();
@@ -25,6 +26,6 @@ it("keeps header menus from locking page scrolling", async () => {
   await waitFor(() => expect(screen.queryByRole("menuitem", { name: "文章管理" })).toBeNull());
 
   await user.click(screen.getByRole("button", { name: "切换主题" }));
-  expect(await screen.findByRole("menuitem", { name: "浅色" })).toBeInTheDocument();
+  expect(theme.setTheme).toHaveBeenCalledWith("dark");
   await waitFor(() => expect(document.body).not.toHaveAttribute("data-scroll-locked"));
 });

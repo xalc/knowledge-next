@@ -31,7 +31,7 @@ export default function UserProfile() {
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="个人账户" className="[&_svg]:size-[19px]">
           <User className="h-[1.2rem] w-[1.2rem] scale-100 transition-all" />

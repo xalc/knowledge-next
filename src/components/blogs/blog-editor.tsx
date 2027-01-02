@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, Clock3, PencilLine } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import styles from "./reading.module.css";
 import { ImageLightbox } from "./image-lightbox";
 import ReadingContent, {
@@ -85,32 +85,12 @@ export default function BlogEditor({
           <header className={styles.header}>
             <div className={styles.eyebrow}>
               {createdAt && (
-                <span className={styles.eyebrowItem}>
-                  <CalendarDays aria-hidden="true" className="h-4 w-4" />
-                  <time
-                    dateTime={validDate(post.createdAt)?.toISOString()}
-                    itemProp="datePublished"
-                  >
-                    {createdAt}
-                  </time>
-                </span>
+                <time dateTime={validDate(post.createdAt)?.toISOString()} itemProp="datePublished">
+                  {createdAt}
+                </time>
               )}
-              {updatedAt && updatedAt !== createdAt && (
-                <span className={styles.eyebrowItem}>
-                  <PencilLine aria-hidden="true" className="h-3.5 w-3.5" />
-                  <time dateTime={validDate(post.updatedAt)?.toISOString()} itemProp="dateModified">
-                    更新于 {updatedAt}
-                  </time>
-                </span>
-              )}
-              <span className={styles.eyebrowItem}>
-                <Clock3 aria-hidden="true" className="h-4 w-4" />约 {readingMinutes} 分钟阅读
-              </span>
-              {author && (
-                <span className={styles.eyebrowItem} itemProp="author">
-                  {author}
-                </span>
-              )}
+              <span>约 {readingMinutes} 分钟阅读</span>
+              {author && <span itemProp="author">{author}</span>}
             </div>
 
             <h1 className={styles.title} itemProp="headline">
@@ -124,9 +104,13 @@ export default function BlogEditor({
             {tags.length > 0 && (
               <div className={styles.tags} aria-label="文章标签">
                 {tags.map(tag => (
-                  <span key={tag} className={styles.tag}>
+                  <Link
+                    key={tag}
+                    href={{ pathname: "/blogs", query: { tag } }}
+                    className={styles.tag}
+                  >
                     {tag}
-                  </span>
+                  </Link>
                 ))}
               </div>
             )}
@@ -155,6 +139,33 @@ export default function BlogEditor({
               </details>
             )}
             <ReadingContent postcontent={post.postcontent} />
+            <footer className={styles.signoff}>
+              <span className={styles.signoffSeal} aria-hidden="true">
+                HX
+              </span>
+              <div className={styles.signoffText}>
+                <span className={styles.signoffName}>{author ?? "HunterX"}</span>
+                <span className={styles.signoffDates}>
+                  {createdAt && (
+                    <span>
+                      写于{" "}
+                      <time dateTime={validDate(post.createdAt)?.toISOString()}>{createdAt}</time>
+                    </span>
+                  )}
+                  {updatedAt && updatedAt !== createdAt && (
+                    <span>
+                      更新于{" "}
+                      <time
+                        dateTime={validDate(post.updatedAt)?.toISOString()}
+                        itemProp="dateModified"
+                      >
+                        {updatedAt}
+                      </time>
+                    </span>
+                  )}
+                </span>
+              </div>
+            </footer>
           </article>
           {hasToc && (
             <aside className={styles.sidebar}>
@@ -165,16 +176,28 @@ export default function BlogEditor({
           {(previousPost || nextPost) && (
             <nav className={styles.navigation} aria-label="相邻文章">
               {previousPost ? (
-                <Link href={`/blogs/${previousPost.slug}`} className={styles.navigationLink}>
-                  <span className={styles.navigationLabel}>上一篇</span>
+                <Link
+                  href={`/blogs/${previousPost.slug}`}
+                  className={`${styles.navigationLink} ${styles.navigationPrev}`}
+                >
+                  <span className={styles.navigationLabel}>
+                    <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                    上一篇
+                  </span>
                   <span className={styles.navigationTitle}>{previousPost.title}</span>
                 </Link>
               ) : (
                 <span />
               )}
               {nextPost && (
-                <Link href={`/blogs/${nextPost.slug}`} className={styles.navigationLink}>
-                  <span className={styles.navigationLabel}>下一篇</span>
+                <Link
+                  href={`/blogs/${nextPost.slug}`}
+                  className={`${styles.navigationLink} ${styles.navigationNext}`}
+                >
+                  <span className={styles.navigationLabel}>
+                    下一篇
+                    <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </span>
                   <span className={styles.navigationTitle}>{nextPost.title}</span>
                 </Link>
               )}

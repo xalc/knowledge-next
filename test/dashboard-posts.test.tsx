@@ -41,6 +41,31 @@ afterEach(() => {
 });
 
 describe("article management UI", () => {
+  it("keeps the original publication date when Markdown conversion updates the version", () => {
+    const migrated = {
+      ...post,
+      createdAt: "2025-04-20T10:10:16.081Z",
+      updatedAt: "2027-01-01T07:54:53.482Z",
+    };
+    render(<PostsDashboardPage initialIndex={{ ...index, posts: [migrated] }} />);
+
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByText("发布于 2025-04-20")).toBeInTheDocument();
+  });
+
+  it("shows the last edit date for draft rows", () => {
+    const draft = {
+      ...post,
+      status: "draft" as const,
+      createdAt: "2025-01-02T10:10:16.081Z",
+      updatedAt: "2026-12-31T12:30:00.000Z",
+    };
+    render(<PostsDashboardPage initialIndex={{ posts: [], drafts: [draft], ok: true }} />);
+
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByText("草稿更新于 2026-12-31")).toBeInTheDocument();
+  });
+
   it("reads fresh preview and export content and confirms visibility changes", async () => {
     const save = vi.spyOn(downloads, "saveTextFile").mockImplementation(() => {});
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);

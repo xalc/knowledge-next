@@ -127,7 +127,7 @@ export default function ClientTagFilter({
   return (
     <section className="site-width pb-20 pt-10 md:pt-16">
       <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 lg:mb-9">
-        <h1 ref={headingRef} className="page-title" tabIndex={-1}>
+        <h1 ref={headingRef} className="page-title font-serif" tabIndex={-1}>
           博客
         </h1>
         <span role="status" className="text-sm tabular-nums text-muted-foreground">
@@ -148,7 +148,7 @@ export default function ClientTagFilter({
           </button>
         )}
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-16 xl:gap-20">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,45rem)_14rem] lg:justify-between lg:gap-x-8">
         {initialPosts.length > 0 && (
           <div className="flex min-w-0 gap-3 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:block">
             <div className="relative min-w-0 flex-1">

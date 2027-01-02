@@ -256,12 +256,19 @@
 @layer base {
   html {
     scroll-padding-top: 5.5rem;
+    scrollbar-gutter: stable;
     /* 宽屏与触控板场景下整页不应被横向拖动或橡皮筋回弹；局部溢出由各区块自行裁剪/滚动。 */
     overflow-x: clip;
     overscroll-behavior-x: none;
   }
   body {
     overflow-x: clip;
+  }
+  @supports (scrollbar-gutter: stable) {
+    /* A stable root gutter already reserves the scrollbar width. */
+    html body[data-scroll-locked] {
+      margin-right: 0 !important;
+    }
   }
   ::selection {
     background-color: hsl(var(--brand) / 0.2);

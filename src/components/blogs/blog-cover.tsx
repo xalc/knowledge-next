@@ -2,40 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { cn } from "@/lib/utils";
 import { isSupportedCoverUrl } from "@/lib/blogs/cover";
-
-function firstCharacter(title: string) {
-  return Array.from(title.trim())[0] ?? "H";
-}
+import { PaperCover } from "./paper-cover";
 
 export function BlogCoverFallback({
   title,
-  large = false,
+  slug,
   className,
 }: {
   title: string;
-  large?: boolean;
+  slug?: string | null;
   className?: string;
 }) {
-  return (
-    <div
-      aria-hidden
-      className={cn(
-        "flex h-full w-full select-none items-center justify-center bg-secondary",
-        className,
-      )}
-    >
-      <span
-        className={cn(
-          "font-serif font-semibold leading-none text-brand/80 dark:text-brand/65",
-          large ? "text-5xl sm:text-4xl" : "text-2xl",
-        )}
-      >
-        {firstCharacter(title)}
-      </span>
-    </div>
-  );
+  return <PaperCover title={title} slug={slug} className={className} />;
 }
 
 export function BlogCover({
@@ -45,7 +24,7 @@ export function BlogCover({
   priority = false,
   placeholder,
   fallbackTitle,
-  fallbackLarge = false,
+  fallbackSlug,
 }: {
   src: string;
   className: string;
@@ -53,7 +32,7 @@ export function BlogCover({
   priority?: boolean;
   placeholder?: string;
   fallbackTitle?: string;
-  fallbackLarge?: boolean;
+  fallbackSlug?: string | null;
 }) {
   const [failed, setFailed] = useState(false);
   // A replacement src (e.g. a newly saved cover) gets a fresh load attempt.
@@ -69,7 +48,7 @@ export function BlogCover({
     >
       {!placeholder && fallbackTitle && (
         <div className="absolute inset-0">
-          <BlogCoverFallback title={fallbackTitle} large={fallbackLarge} />
+          <BlogCoverFallback title={fallbackTitle} slug={fallbackSlug} />
         </div>
       )}
       {!failed && (

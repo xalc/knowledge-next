@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { permanentRedirect } from "next/navigation";
 import { unstable_cache } from "next/cache";
 import { publishedPosts } from "./publication";
+import { estimateReadingMinutes, getContentText } from "@/components/blogs/reading-content";
 
 // Only send display fields to the public list and home page.
 const publicSummary = {
@@ -13,7 +14,14 @@ const publicSummary = {
   stats: true,
   createdAt: true,
   updatedAt: true,
+  postcontent: { select: { format: true, markdown: true, content: true } },
 } as const;
+
+function withReadingMinutes<T extends { postcontent?: unknown }>(post: T) {
+  const { postcontent, ...rest } = post;
+  const readingMinutes = estimateReadingMinutes(getContentText(postcontent));
+  return { ...rest, readingMinutes };
+}
 
 const getPosts = unstable_cache(
   async () => {
@@ -26,7 +34,7 @@ const getPosts = unstable_cache(
         },
       });
       console.log("get posts from db without cache");
-      return allPosts;
+      return allPosts.map(withReadingMinutes);
     } catch (e) {
       console.error(e);
       return [];
@@ -48,7 +56,7 @@ const getRecentPosts = unstable_cache(
         take: 8,
       });
       console.log("get posts from db without cache");
-      return allPosts;
+      return allPosts.map(withReadingMinutes);
     } catch (e) {
       console.error(e);
       return [];

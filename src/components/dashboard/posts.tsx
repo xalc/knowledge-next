@@ -90,11 +90,22 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
     setRefresh(n => n + 1);
   }
 
-  function resetPage() {
-    setPage(1);
+  function resetPage(nextPage = 1) {
+    setPage(nextPage);
     setSelected(undefined);
     setMobileDetail(false);
     if (listRef.current) listRef.current.scrollTop = 0;
+  }
+
+  function changePage(nextPage: number) {
+    resetPage(nextPage);
+    if (wide) return;
+    // On narrow screens the window scrolls, not the list pane.
+    requestAnimationFrame(() => {
+      const list = listRef.current;
+      list?.scrollIntoView?.({ block: "start" });
+      list?.querySelector("button")?.focus({ preventScroll: true });
+    });
   }
 
   function filter(next: Partial<Filters>) {
@@ -160,8 +171,9 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
   const pages = Math.max(1, Math.ceil(entries.length / pageSize));
   const currentPage = Math.min(page, pages);
   const rows = entries.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const active = rows.find(row => row.current.id === selected) ?? rows[0];
-  const focusDetail = mobileDetail && !!active;
+  const selectedRow = rows.find(row => row.current.id === selected);
+  const active = selectedRow ?? rows[0];
+  const focusDetail = mobileDetail && !!selectedRow;
   const sources = [...new Set([...posts, ...drafts].map(item => item.source))].sort();
   const advanced = !!(filters.from || filters.to || filters.source);
   const filtered = !!(filters.query || advanced);
@@ -193,7 +205,7 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
               )}
             </span>
           </Button>
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="icon" aria-label="管理工具">
                 <Ellipsis />
@@ -305,7 +317,7 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="max-w-[calc(100vw-2rem)] space-y-4 text-sm"
+                  className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] space-y-4 overflow-y-auto text-sm"
                   aria-label="文章筛选"
                 >
                   <label className="block space-y-1.5">
@@ -374,7 +386,8 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                 <ul ref={listRef} className="min-h-0 flex-1 divide-y lg:overflow-y-auto">
                   {rows.map(({ current: item, draft }) => {
                     const cover = getPostCover(item.slug, item.cover);
-                    const chosen = item.id === active.current.id && (wide || !!selected);
+                    const chosen = item.id === (wide ? active.current.id : selected);
+                    const listedAt = item.status === "draft" ? item.updatedAt : item.createdAt;
                     return (
                       <li key={item.id}>
                         <button
@@ -383,10 +396,10 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                           className="group relative flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/60 focus-visible:outline-offset-[-3px] aria-[current=true]:bg-brand/[.065] aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-0 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-brand"
                           onClick={() => {
                             setSelected(item.id);
+                            setMobileDetail(!wide);
                             setMessage("");
                             if (!wide) {
                               pageScroll.current = window.scrollY;
-                              setMobileDetail(true);
                               window.scrollTo(0, 0);
                               requestAnimationFrame(() =>
                                 backRef.current?.focus({ preventScroll: true }),
@@ -432,8 +445,9 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                               {draft && item.status !== "draft" && (
                                 <span className="text-brand">有草稿</span>
                               )}
-                              <time dateTime={item.updatedAt} className="tabular-nums">
-                                {dateLabel(item.updatedAt)}
+                              <time dateTime={listedAt} className="tabular-nums">
+                                {item.status === "draft" ? "草稿更新于 " : "发布于 "}
+                                {dateLabel(listedAt)}
                               </time>
                             </span>
                           </span>
@@ -449,10 +463,7 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                       size="icon"
                       aria-label="上一页"
                       disabled={currentPage <= 1}
-                      onClick={() => {
-                        resetPage();
-                        setPage(currentPage - 1);
-                      }}
+                      onClick={() => changePage(currentPage - 1)}
                     >
                       <ChevronLeft />
                     </Button>
@@ -462,10 +473,7 @@ export default function PostsDashboardPage({ initialDraftId = null, initialIndex
                       size="icon"
                       aria-label="下一页"
                       disabled={currentPage >= pages}
-                      onClick={() => {
-                        resetPage();
-                        setPage(currentPage + 1);
-                      }}
+                      onClick={() => changePage(currentPage + 1)}
                     >
                       <ChevronRight />
                     </Button>

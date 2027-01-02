@@ -28,14 +28,14 @@ describe("文章封面", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("无封面文章使用首字占位", () => {
-    render(<BlogCoverFallback title="Next.js 15 Cache 策略" />);
+  it("无封面文章使用印章占位：英文取首字母，中文取首两字", () => {
+    const { unmount } = render(<BlogCoverFallback title="Next.js 15 Cache 策略" />);
     expect(screen.getByText("N")).toBeInTheDocument();
-  });
+    unmount();
 
-  it("首字占位在浅色与深色使用不同的文字对比度", () => {
-    render(<BlogCoverFallback title="测试文章" />);
-    expect(screen.getByText("测")).toHaveClass("text-brand/80", "dark:text-brand/65");
+    render(<BlogCoverFallback title="测试文章" slug="seal-cover" />);
+    expect(screen.getByText("测")).toBeInTheDocument();
+    expect(screen.getByText("试")).toBeInTheDocument();
   });
 
   it("加载失败后更换有效 src 会重新加载并恢复封面", () => {

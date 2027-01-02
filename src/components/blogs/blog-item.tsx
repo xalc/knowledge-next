@@ -48,10 +48,10 @@ export default function BlogItem({ blog, filters, lead }: BlogItemProps) {
             className="h-full w-full"
             sizes={lead ? "(min-width: 640px) 400px, 90vw" : "(min-width: 640px) 176px, 26vw"}
             fallbackTitle={title}
-            fallbackLarge={lead}
+            fallbackSlug={slug}
           />
         ) : (
-          <BlogCoverFallback title={title} large={lead} />
+          <BlogCoverFallback title={title} slug={slug} />
         )}
       </div>
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">

@@ -35,7 +35,7 @@ export function TagFilter({ tags, total, selectedTag, onTagSelect }: TagFilterPr
         </select>
       </label>
       <div className="mt-8 hidden lg:block" role="group" aria-label="按标签筛选文章">
-        <h2 className="mb-3 font-semibold">文章标签</h2>
+        <h2 className="mb-3 font-serif text-[17px] font-bold tracking-tight">文章标签</h2>
         <div className="-mx-2 grid max-h-[max(10rem,calc(100dvh-16rem))] grid-cols-2 gap-x-3 gap-y-1 overflow-y-auto">
           {filters.map(({ tag, count }) => (
             <button

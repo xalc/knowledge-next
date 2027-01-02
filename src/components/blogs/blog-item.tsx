@@ -36,7 +36,7 @@ export default function BlogItem({ blog, filters, lead }: BlogItemProps) {
         className={cn(
           "relative shrink-0 overflow-hidden rounded-lg bg-muted",
           lead
-            ? "aspect-[2/1] w-full sm:aspect-[3/2] sm:w-[48%]"
+            ? "aspect-[2/1] w-full sm:aspect-[3/2] sm:w-[42%]"
             : "aspect-square w-[26%] sm:aspect-[3/2] sm:w-44",
         )}
       >
@@ -48,23 +48,32 @@ export default function BlogItem({ blog, filters, lead }: BlogItemProps) {
             className="h-full w-full"
             sizes={lead ? "(min-width: 640px) 400px, 90vw" : "(min-width: 640px) 176px, 26vw"}
             fallbackTitle={title}
-            fallbackLarge={lead}
+            fallbackSlug={slug}
           />
         ) : (
-          <BlogCoverFallback title={title} large={lead} />
+          <BlogCoverFallback title={title} slug={slug} />
         )}
       </div>
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-          <time dateTime={date ?? undefined} className="tabular-nums">
+        <div className="mb-2 flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-[13px] text-muted-foreground">
+          <time dateTime={date ?? undefined} className="shrink-0 tabular-nums">
             {date ? dateFormat.format(createdAt).replaceAll("/", ".") : "—"}
           </time>
-          {blog.metadata?.tags?.slice(0, 3).map(tag => <span key={tag}>#{tag}</span>)}
+          {typeof blog.readingMinutes === "number" && (
+            <span className="hidden shrink-0 tabular-nums sm:inline">
+              {blog.readingMinutes} 分钟
+            </span>
+          )}
+          {blog.metadata?.tags?.slice(0, 3).map((tag, index) => (
+            <span key={tag} className={cn("truncate", index > 0 && "hidden sm:inline")}>
+              #{tag}
+            </span>
+          ))}
         </div>
         <h2
           className={cn(
-            "text-balance font-semibold leading-snug tracking-tight transition-colors group-hover:text-brand group-active:text-brand",
-            lead ? "text-2xl sm:text-[32px]" : "text-lg max-[360px]:text-base sm:text-[21px]",
+            "text-balance font-serif font-semibold leading-snug tracking-tight transition-colors group-hover:text-brand group-active:text-brand",
+            lead ? "text-2xl sm:text-[30px]" : "text-lg max-[360px]:text-base sm:text-[21px]",
           )}
         >
           {title}

@@ -34,9 +34,10 @@ export default async function RecentPosts() {
                       className="h-full w-full"
                       sizes="(max-width: 640px) 26vw, 180px"
                       fallbackTitle={post.title}
+                      fallbackSlug={post.slug}
                     />
                   ) : (
-                    <BlogCoverFallback title={post.title} />
+                    <BlogCoverFallback title={post.title} slug={post.slug} />
                   )}
                 </div>
                 <div className="min-w-0">

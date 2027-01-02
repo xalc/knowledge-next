@@ -3,8 +3,9 @@ import { cn } from "@/lib/utils";
 
 /**
  * Ink-wash backdrop for posts without a cover image.
- * The artwork is a layered mountain landscape with a small vermilion sun,
- * muted enough to read as a painting without competing with real photos.
+ * Light mode uses the detailed layered landscape with pines; dark mode uses a
+ * simplified two-ridge dusk scene, since fine detail turns to noise on a dark page.
+ * Both stay muted so they never compete with real cover photos.
  */
 export function PaperCover({
   className,

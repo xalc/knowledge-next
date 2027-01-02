@@ -2,6 +2,14 @@ import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { BlogCover, BlogCoverFallback } from "@/components/blogs/blog-cover";
 
+function coverImage(container: HTMLElement) {
+  return (
+    Array.from(container.querySelectorAll("img")).find(
+      img => !img.closest("[data-cover-fallback]"),
+    ) ?? null
+  );
+}
+
 describe("文章封面", () => {
   it("加载中或加载失败时显示纸面占位，不破坏列表对齐", () => {
     const { container } = render(
@@ -13,10 +21,10 @@ describe("文章封面", () => {
       />,
     );
     expect(container.querySelector("[data-cover-fallback]")).not.toBeNull();
-    const img = container.querySelector("img");
+    const img = coverImage(container);
     expect(img).not.toBeNull();
     fireEvent.error(img!);
-    expect(container.querySelector("img")).toBeNull();
+    expect(coverImage(container)).toBeNull();
     expect(container.querySelector("[data-cover-fallback]")).not.toBeNull();
   });
 
@@ -24,7 +32,7 @@ describe("文章封面", () => {
     const { container } = render(
       <BlogCover src="/images/lake.webp" className="aspect-[2/1] w-40" sizes="160px" />,
     );
-    fireEvent.error(container.querySelector("img")!);
+    fireEvent.error(coverImage(container)!);
     expect(container.firstChild).toBeNull();
   });
 
@@ -33,7 +41,10 @@ describe("文章封面", () => {
     const fallback = container.querySelector("[data-cover-fallback]");
     expect(fallback).not.toBeNull();
     expect(fallback).toHaveAttribute("aria-hidden", "true");
-    expect(fallback?.querySelector("svg")).not.toBeNull();
+    const images = fallback?.querySelectorAll("img") ?? [];
+    expect(images).toHaveLength(2);
+    expect(images[0].getAttribute("src")).toContain("paper-cover-light");
+    expect(images[1].getAttribute("src")).toContain("paper-cover-dark");
     expect(container.textContent).toBe("");
   });
 
@@ -46,8 +57,8 @@ describe("文章封面", () => {
         fallbackTitle="修心的一周"
       />,
     );
-    fireEvent.error(container.querySelector("img")!);
-    expect(container.querySelector("img")).toBeNull();
+    fireEvent.error(coverImage(container)!);
+    expect(coverImage(container)).toBeNull();
 
     rerender(
       <BlogCover
@@ -57,7 +68,7 @@ describe("文章封面", () => {
         fallbackTitle="修心的一周"
       />,
     );
-    const img = container.querySelector("img");
+    const img = coverImage(container);
     expect(img).not.toBeNull();
     expect(img?.getAttribute("src")).toContain("lake.webp");
   });
@@ -67,7 +78,7 @@ it("keeps site-relative covers outside /images/ compatible with Next image const
   const { container } = render(
     <BlogCover src="/cover.png" className="aspect-[2/1] w-40" sizes="160px" fallbackTitle="封面" />,
   );
-  expect(new URL(container.querySelector("img")!.src).pathname).toBe("/cover.png");
+  expect(new URL(coverImage(container)!.src).pathname).toBe("/cover.png");
 });
 
 it("renders an unchanged legacy remote cover without invoking the restricted image optimizer", () => {
@@ -79,7 +90,5 @@ it("renders an unchanged legacy remote cover without invoking the restricted ima
       fallbackTitle="旧封面"
     />,
   );
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(
-    "https://legacy.example/cover.png",
-  );
+  expect(coverImage(container)?.getAttribute("src")).toBe("https://legacy.example/cover.png");
 });

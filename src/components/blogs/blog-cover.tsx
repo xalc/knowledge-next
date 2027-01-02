@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { isSupportedCoverUrl } from "@/lib/blogs/cover";
-import { SealCover } from "./seal-cover";
+import { PaperCover } from "./paper-cover";
 
 export function BlogCoverFallback({
   title,
@@ -14,7 +14,7 @@ export function BlogCoverFallback({
   slug?: string | null;
   className?: string;
 }) {
-  return <SealCover title={title} slug={slug} className={className} />;
+  return <PaperCover title={title} slug={slug} className={className} />;
 }
 
 export function BlogCover({

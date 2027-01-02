@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { BlogCover, BlogCoverFallback } from "@/components/blogs/blog-cover";
 
 describe("文章封面", () => {
-  it("加载中或加载失败时显示首字占位，不破坏列表对齐", () => {
+  it("加载中或加载失败时显示纸面占位，不破坏列表对齐", () => {
     const { container } = render(
       <BlogCover
         src="/images/lake.webp"
@@ -12,12 +12,12 @@ describe("文章封面", () => {
         fallbackTitle="修心的一周"
       />,
     );
-    expect(screen.getByText("修")).toBeInTheDocument();
+    expect(container.querySelector("[data-cover-fallback]")).not.toBeNull();
     const img = container.querySelector("img");
     expect(img).not.toBeNull();
     fireEvent.error(img!);
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByText("修")).toBeInTheDocument();
+    expect(container.querySelector("[data-cover-fallback]")).not.toBeNull();
   });
 
   it("没有封面文字时加载失败后卸载封面", () => {
@@ -28,14 +28,13 @@ describe("文章封面", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("无封面文章使用印章占位：英文取首字母，中文取首两字", () => {
-    const { unmount } = render(<BlogCoverFallback title="Next.js 15 Cache 策略" />);
-    expect(screen.getByText("N")).toBeInTheDocument();
-    unmount();
-
-    render(<BlogCoverFallback title="测试文章" slug="seal-cover" />);
-    expect(screen.getByText("测")).toBeInTheDocument();
-    expect(screen.getByText("试")).toBeInTheDocument();
+  it("无封面文章使用不含文字的纸面占位", () => {
+    const { container } = render(<BlogCoverFallback title="测试文章" slug="paper-cover" />);
+    const fallback = container.querySelector("[data-cover-fallback]");
+    expect(fallback).not.toBeNull();
+    expect(fallback).toHaveAttribute("aria-hidden", "true");
+    expect(fallback?.querySelector("svg")).not.toBeNull();
+    expect(container.textContent).toBe("");
   });
 
   it("加载失败后更换有效 src 会重新加载并恢复封面", () => {

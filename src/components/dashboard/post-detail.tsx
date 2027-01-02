@@ -255,7 +255,7 @@ function Document({ entry, onEdit, onRefresh, onBusy, disabled, item }: Props & 
             <Download />
           </Button>
           {live && (
-            <DropdownMenu>
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="更多文章操作" disabled={disabled}>
                   <Ellipsis />

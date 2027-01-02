@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,16 @@ import SearchDialog from "./search-dialog";
 export default function Header() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  useEffect(() => {
+    if (!open || !window.matchMedia) return;
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setOpen(false);
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [open]);
+
   const navigation = primaryNav.map(({ href, label }) => {
     const active = pathname === href || pathname.startsWith(href + "/");
     return (
@@ -61,7 +71,7 @@ export default function Header() {
             <PopoverContent
               align="end"
               sideOffset={14}
-              className="w-56 rounded-xl p-2"
+              className="max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto rounded-xl p-2 md:hidden"
               aria-label="导航菜单"
             >
               <nav aria-label="移动导航">{navigation}</nav>
